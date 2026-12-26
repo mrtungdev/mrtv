@@ -76,7 +76,11 @@ enum SharedStore {
 
     static var rememberModePerApp: Bool {
         get { defaults.object(forKey: Key.rememberPerApp) as? Bool ?? true }
-        set { defaults.set(newValue, forKey: Key.rememberPerApp) }
+        set {
+            defaults.set(newValue, forKey: Key.rememberPerApp)
+            // Chế độ chung còn lại từ lần tắt trước là chuyện cũ: bắt đầu lại bằng tiếng Việt.
+            if !newValue { defaults.removeObject(forKey: Key.globalMode) }
+        }
     }
 
     /// Nhớ theo ứng dụng thì ứng dụng chưa chọn bao giờ là tiếng Việt: đổi sang Anh ở VS Code không được kéo theo Zalo.
@@ -238,6 +242,8 @@ enum DarwinNotice: String {
     case toggleMode = "dev.mrtung.mrtv.toggle-mode"
     /// Bộ gõ vừa chuyển sang một ô nhập chữ của ứng dụng khác (xem `SharedStore.activeClient`).
     case clientChanged = "dev.mrtung.mrtv.client-changed"
+    /// Bộ gõ vừa gõ thay một phím mà gõ đè không thấy (xem `Cover`).
+    case tapCovered = "dev.mrtung.mrtv.tap-covered"
 
     func post() {
         let center = CFNotificationCenterGetDarwinNotifyCenter()

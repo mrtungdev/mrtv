@@ -6,9 +6,16 @@ import Carbon
 enum SecureInput {
     static var isOn: Bool { IsSecureEventInputEnabled() }
 
-    /// Ứng dụng đang bật; nil khi macOS không cho biết.
-    static var holder: NSRunningApplication? {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        return (session?["kCGSSessionSecureInputPID"] as? pid_t).flatMap(NSRunningApplication.init(processIdentifier:))
+    /// Ứng dụng đang bật; nil khi macOS không cho biết, hay đó không phải ứng dụng.
+    static var holder: NSRunningApplication? { pid.flatMap(NSRunningApplication.init(processIdentifier:)) }
+
+    /// Ứng dụng khác đang bật, không phải `bundleID`. Không biết ai bật thì coi như chính nó: đó có thể là ô mật khẩu,
+    /// phải để phím đi nguyên.
+    static func isOn(outside bundleID: String?) -> Bool {
+        isOn && pid != nil && holder?.bundleIdentifier != bundleID
+    }
+
+    private static var pid: pid_t? {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["kCGSSessionSecureInputPID"] as? pid_t
     }
 }

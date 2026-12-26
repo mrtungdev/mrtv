@@ -110,7 +110,8 @@ final class HotkeyService {
                 }
             }()
             guard let action = ShortcutAction.allCases.first(where: { store.trigger($0) == trigger }) else { continue }
-            onAction?(action, began)
+            // Không làm ngay trong callback của tap: việc này hỏi ứng dụng khác qua Trợ năng, chờ nó là giữ phím của cả máy.
+            DispatchQueue.main.async { self.onAction?(action, began) }
         }
     }
 }

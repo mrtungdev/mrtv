@@ -18,6 +18,33 @@ enum InputKey: Equatable {
     case navigation
     /// Có ⌘, ⌃ hoặc ⌥: chốt từ đang gõ rồi để phím đi tiếp.
     case shortcut
+
+    /// `typed`: chữ mà phím gõ ra.
+    init(code: Int, modified: Bool, typed: String?) {
+        switch code {
+        case _ where modified: self = .shortcut
+        case 51: self = .backspace
+        case 53: self = .escape
+        case 36, 48, 76, 115, 116, 117, 119, 121, 123, 124, 125, 126: self = .navigation
+        default:
+            let scalars = (typed ?? "").unicodeScalars
+            self = scalars.count == 1 ? .char(scalars.first!) : .navigation
+        }
+    }
+}
+
+/// Chế độ nhập bảo mật giấu phím khỏi gõ đè, bộ gõ gõ thay. Thôi giấu giữa một từ thì bộ gõ gõ nốt từ đó, gõ đè bắt đầu
+/// từ từ sau. Hai tiến trình cùng theo luật này trên cùng những phím, nên không phím nào bị gõ hai lần hay bỏ sót.
+struct Cover {
+    var isOn = false
+
+    /// Phím mà cả hai bên cùng thấy. true: phần của bộ gõ.
+    mutating func take(_ key: InputKey) -> Bool {
+        guard isOn else { return false }
+        // Chỉ đổi ở dấu cách, dấu câu: ↩, Tab hay phím có ⌘ thì có ứng dụng giữ lại, bộ gõ không thấy.
+        if case .char(let c) = key, c.isASCII, c.value >= 0x20, !CharacterSet.alphanumerics.contains(c) { isOn = false }
+        return true
+    }
 }
 
 /// Logic gõ của đường A cho một ô nhập chữ: chọn giữa "gõ ngay" và "chữ đang soạn".
@@ -30,6 +57,8 @@ final class InputSession {
     private var expectedCaret: Int?
     /// Đã đọc chữ quanh con trỏ từ lần con trỏ đổi chỗ gần nhất chưa.
     private var contextKnown = false
+    /// Sau con trỏ có sẵn chữ. Gõ ở giữa ô thì không có phần tự điền: vùng bôi đen ở đó là do người dùng.
+    private var textFollows = false
     /// Số ký tự đọc ngược từ con trỏ, đủ cho một từ dài và dấu câu trước nó.
     private static let contextLength = 32
 
@@ -72,9 +101,13 @@ final class InputSession {
         contextKnown = false
     }
 
-    /// Vùng bôi đen bắt đầu đúng chỗ vừa gõ là phần ô tự điền ("vie|tnamnet.vn"): vẫn đang gõ dở từ đó.
+    /// Vùng bôi đen bắt đầu đúng chỗ vừa gõ, ở cuối ô, là phần ô tự điền ("vie|tnamnet.vn"): vẫn đang gõ dở từ đó.
+    private func isCompletion(_ sel: NSRange) -> Bool {
+        sel.length > 0 && sel.location == expectedCaret && !textFollows
+    }
+
     private func checkCaret(_ sel: NSRange) {
-        if let expected = expectedCaret, sel.location != expected {
+        if let expected = expectedCaret, sel.location != expected || (sel.length > 0 && textFollows) {
             engine.reset()
             contextKnown = false
         }
@@ -86,12 +119,12 @@ final class InputSession {
     private func resumeIfNeeded(_ sel: NSRange, _ scalar: Unicode.Scalar, _ client: TextClient) {
         guard !contextKnown else { return }
         contextKnown = true
-        guard sel.location != NSNotFound, sel.length == 0, sel.location > 0,
-              CharacterSet.alphanumerics.contains(scalar) else { return }
-        if let after = client.string(in: NSRange(location: sel.location, length: 1)),
-           let next = after.unicodeScalars.first, CharacterSet.alphanumerics.contains(next) {
-            return
-        }
+        textFollows = false
+        guard sel.location != NSNotFound else { return }
+        let next = client.string(in: NSRange(location: sel.location + sel.length, length: 1))?.unicodeScalars.first
+        textFollows = next != nil
+        guard sel.length == 0, sel.location > 0, CharacterSet.alphanumerics.contains(scalar) else { return }
+        if let next, CharacterSet.alphanumerics.contains(next) { return }
         let start = max(0, sel.location - Self.contextLength)
         guard let before = client.string(in: NSRange(location: start, length: sel.location - start)), !before.isEmpty else { return }
         engine.resume(before)
@@ -151,7 +184,7 @@ final class InputSession {
             let sel = client.selectedRange()
             checkCaret(sel)
             // Phím này chỉ xoá phần ô tự điền, chữ đã gõ còn nguyên.
-            if sel.length != 0, sel.location == expectedCaret { return false }
+            if isCompletion(sel) { return false }
             guard sel.location != NSNotFound, sel.length == 0 else {
                 // Xoá một vùng đang bôi đen: chữ quanh con trỏ đã khác, bắt đầu lại.
                 engine.reset()

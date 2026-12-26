@@ -12,6 +12,7 @@ final class InputController: IMKInputController {
     private var bundleID: String?
     private var mode: InputMode = .vietnamese
     private var passThrough = false
+    private var cover = Cover()
 
     // MARK: Vòng đời
 
@@ -23,6 +24,7 @@ final class InputController: IMKInputController {
             SharedStore.reportClient(bundleID)
             refreshContext()
             session.commit(nil)
+            cover.isOn = false
         }
     }
 
@@ -58,7 +60,10 @@ final class InputController: IMKInputController {
             appliedVersion = state.version
         }
         let newMode = SharedStore.mode(for: bundleID)
-        if newMode != mode { session.commit(TextClientAdapter(client())) }
+        if newMode != mode {
+            session.commit(TextClientAdapter(client()))
+            cover.isOn = false
+        }
         mode = newMode
         let profile = SharedStore.profile(for: bundleID)
         // Đường B cần MrTV.app đang chạy và có quyền; không thì bộ gõ tự gõ bằng chữ đang soạn.
@@ -77,6 +82,7 @@ final class InputController: IMKInputController {
     @MainActor
     func toggleMode() {
         session.commit(TextClientAdapter(client()))
+        cover.isOn = false
         mode = mode.toggled
         SharedStore.setMode(mode, for: bundleID)
     }
@@ -88,33 +94,20 @@ final class InputController: IMKInputController {
             guard let event, event.type == .keyDown, let client = TextClientAdapter(sender) else { return false }
             if appliedVersion != InputMethodState.shared.version { refreshContext() }
             if mode == .english { return false }
-            if passThrough && !tapBlocked {
-                if !session.marked.isEmpty { session.commit(client) }  // vừa hết bị chặn giữa chừng
-                return false
+            let key = InputKey(code: Int(event.keyCode), modified: !event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+                               typed: event.characters)
+            if passThrough {
+                // Ứng dụng khác đang bật chế độ nhập bảo mật: MrTV.app không thấy phím, bộ gõ gõ thay bằng chữ gạch chân.
+                // Chính ứng dụng đang gõ bật (hỏi mật khẩu trong Terminal) thì để phím đi nguyên.
+                if SecureInput.isOn(outside: bundleID) {
+                    cover.isOn = true
+                    DarwinNotice.tapCovered.post()
+                } else if !cover.take(key) {
+                    return false
+                }
             }
-            return session.handle(Self.key(for: event), client: client)
+            return session.handle(key, client: client)
         }
-    }
-
-    /// Ứng dụng khác đang bật chế độ nhập bảo mật: MrTV.app không thấy phím, bộ gõ gõ thay bằng chữ gạch chân.
-    /// Chính ứng dụng đang gõ bật (hỏi mật khẩu trong Terminal) thì để phím đi nguyên.
-    private var tapBlocked: Bool {
-        SecureInput.isOn && SecureInput.holder?.bundleIdentifier != bundleID
-    }
-
-    private static func key(for event: NSEvent) -> InputKey {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if !flags.isDisjoint(with: [.command, .control, .option]) { return .shortcut }
-        switch event.keyCode {
-        case 51: return .backspace
-        case 53: return .escape
-        case 36, 48, 76, 115, 116, 117, 119, 121, 123, 124, 125, 126: return .navigation
-        default: break
-        }
-        guard let chars = event.characters, chars.unicodeScalars.count == 1, let s = chars.unicodeScalars.first else {
-            return .navigation
-        }
-        return .char(s)
     }
 
     // MARK: Menu bộ gõ

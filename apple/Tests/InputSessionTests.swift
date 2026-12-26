@@ -135,6 +135,33 @@ final class InputSessionTests: XCTestCase {
         XCTAssertEqual(type("hoa\u{8}f", path: .direct, client: search), "hoà")
     }
 
+    func testSelectionAfterCaretIsNotCompletion() {
+        // Gõ trước chữ có sẵn rồi bôi đen chính chữ đó: không phải phần tự điền, esc không được xoá nó.
+        let escaped = FakeClient("XYZ", caret: 0)
+        let session = InputSession()
+        _ = type("aa", path: .direct, client: escaped, session: session)
+        escaped.selected = 3
+        XCTAssertEqual(type("\u{1b}", path: .direct, client: escaped, session: session), "âXYZ")
+        // Gõ đè lên vùng bôi đen là từ mới, không bỏ dấu vào chữ trước nó.
+        let replaced = FakeClient("XYZ", caret: 0)
+        let again = InputSession()
+        _ = type("a", path: .direct, client: replaced, session: again)
+        replaced.selected = 3
+        XCTAssertEqual(type("s", path: .direct, client: replaced, session: again), "as")
+    }
+
+    func testCoverHandsOverAfterWord() {
+        // Chế độ nhập bảo mật tắt giữa từ "tiếng": bộ gõ gõ nốt, gõ đè bắt đầu từ từ sau.
+        var cover = Cover(isOn: true)
+        let keys = "ng s ".unicodeScalars.map { InputKey.char($0) }
+        XCTAssertEqual(keys.map { cover.take($0) }, [true, true, true, false, false])
+        // Phím mà bộ gõ có thể không thấy thì chưa đổi.
+        cover.isOn = true
+        XCTAssertTrue(cover.take(InputKey(code: 36, modified: false, typed: "\r")))
+        XCTAssertTrue(cover.take(InputKey(code: 8, modified: true, typed: "c")))
+        XCTAssertTrue(cover.isOn)
+    }
+
     func testResumeWordBeforeCaret() {
         // Con trỏ ở cuối "Viêt" có sẵn (vừa bấm chuột tới), gõ j ra "Việt".
         XCTAssertEqual(type("j", path: .direct, client: FakeClient("Tôi ở Viêt")), "Tôi ở Việt")
@@ -198,6 +225,35 @@ final class InputSessionTests: XCTestCase {
         XCTAssertEqual(TextTool.fromTCVN3.run("ViÖt Nam"), "Việt Nam")
         XCTAssertEqual(TextTool.numberWords.run("1500"), "một nghìn năm trăm")
         XCTAssertFalse(TypingEngine.coreVersion.isEmpty)
+    }
+}
+
+final class SelectionTraceTests: XCTestCase {
+    func testOnlySelectingActionsCount() {
+        var trace = SelectionTrace()
+        XCTAssertFalse(trace.maySelect)
+        // Bấm một cái thì không, kéo thì có.
+        trace.mouseDown(at: CGPoint(x: 10, y: 10), clicks: 1, shift: false, time: 1)
+        trace.mouseUp(at: CGPoint(x: 11, y: 10), time: 1.1)
+        XCTAssertFalse(trace.maySelect)
+        trace.mouseDown(at: CGPoint(x: 10, y: 10), clicks: 1, shift: false, time: 2)
+        trace.mouseUp(at: CGPoint(x: 90, y: 10), time: 2.5)
+        XCTAssertTrue(trace.maySelect)
+        // Phím tắt khác giữ nguyên, gõ chữ thì hết.
+        trace.key(code: 8, command: true, modified: true, shift: false, time: 3)
+        XCTAssertTrue(trace.maySelect)
+        trace.key(code: 17, command: false, modified: false, shift: false, time: 4)
+        XCTAssertFalse(trace.maySelect)
+        XCTAssertEqual(trace.at, 4)
+        // ⇧← bôi đen, ← thì thôi, ⌘A bôi đen cả ô, bấm đúp bôi đen một từ.
+        trace.key(code: 123, command: false, modified: false, shift: true, time: 5)
+        XCTAssertTrue(trace.maySelect)
+        trace.key(code: 123, command: false, modified: false, shift: false, time: 6)
+        XCTAssertFalse(trace.maySelect)
+        trace.key(code: 0, command: true, modified: true, shift: false, time: 7)
+        XCTAssertTrue(trace.maySelect)
+        trace.mouseDown(at: .zero, clicks: 2, shift: false, time: 8)
+        XCTAssertTrue(trace.maySelect)
     }
 }
 

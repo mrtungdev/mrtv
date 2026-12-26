@@ -15,7 +15,7 @@ Khi phát hành, đổi "Chưa phát hành" thành `[phiên bản] - ngày`, th�
 - Tự cập nhật chạy từ bản này. Bản 0.1.0 không tự cài được bản mới: Mr TV báo có bản mới và mở trang tải, bạn tải về rồi cài đè lên.
 - Zalo không còn "tự điền" chữ của tin vừa gửi vào đầu tin sau.
 - Zalo, Slack, Notion và các ứng dụng Electron: chữ đầu tiên trong ô trống không còn bị trộn với dòng gợi ý "Nhập @, tin nhắn tới…" (`sao` từng ra *ấno*, `nhes` ra nguyên *nhes*), và chữ ở đầu dòng không còn dính vào từ cuối của dòng trên.
-- Zalo, Chrome và các ứng dụng Electron: vừa bấm chuột hay bấm phím mũi tên rồi gõ ngay thì ra từ mới, không gõ lẫn vào chữ cũ. Sửa dấu từ đã có ở đó: đặt con trỏ sau từ, chờ hơn một giây rồi gõ dấu.
+- Zalo, Chrome và các ứng dụng Electron: vừa bấm chuột hay bấm phím mũi tên rồi gõ ngay thì ra từ mới, không gõ lẫn vào chữ cũ. Sửa dấu từ đã có ở đó: đặt con trỏ sau từ, chờ khoảng hai giây rồi gõ dấu.
 - Gõ nhanh ở các ứng dụng gõ đè không còn đảo thứ tự chữ (*tiê ếng*).
 - Raycast và các bảng nổi khác dùng đúng cách gõ và chế độ Việt/Anh của mình, không lấy nhầm của ứng dụng vừa dùng trước đó.
 - Đổi sang tiếng Anh ở một ứng dụng không còn kéo theo các ứng dụng khác: ứng dụng chưa đổi bao giờ luôn là tiếng Việt.
@@ -23,7 +23,7 @@ Khi phát hành, đổi "Chưa phát hành" thành `[phiên bản] - ngày`, th�
 - Trình duyệt: xoá lùi trong trang web rồi gõ dấu vẫn sửa được từ đang gõ.
 - Ứng dụng khác đang bật chế độ nhập bảo mật (như trình quản lý mật khẩu), hay quyền Trợ năng vừa bị tắt: các ứng dụng gõ đè tạm chuyển sang Chữ gạch chân, không còn mất dấu.
 - Gõ chuẩn ở ô tự điền: phần gợi ý đang bôi đen không còn làm mất từ đang gõ dở.
-- ⌥⌥ ngay sau khi bôi đen ở Chrome, Zalo, VS Code lấy đúng đoạn vừa bôi đen. Thay chữ ở ứng dụng phản hồi chậm không còn chèn hai lần.
+- ⌥⌥ ngay sau khi bôi đen ở Chrome, Zalo, VS Code lấy đúng đoạn vừa bôi đen. Không bôi đen gì thì không còn lấy nhầm cả dòng ở VS Code. Thay chữ ở ứng dụng phản hồi chậm không còn chèn hai lần; vùng bôi đen đã đổi thì kết quả nằm trong clipboard, không đè lên chữ khác.
 - Xoá lùi về một từ rồi gõ thêm chữ làm nó không còn là tiếng Việt: từ đó giữ nguyên, không bị đổi thành phím gốc (*bạn* thêm `2` ra *bạn2*, không ra *banj2*).
 - Chrome, Zalo và các ứng dụng gõ đè chỉ gõ tiếng Việt khi đang dùng bộ gõ Mr TV, như ứng dụng của Apple. Hết cảnh ứng dụng này có dấu, ứng dụng kia không, và hết gõ hai lần khi lỡ chọn Telex của Apple.
 

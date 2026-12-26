@@ -73,7 +73,7 @@ Ví dụ: `Vie65t` → Việt, `d9u7o7c5` → được.
   - xoá lùi về: gõ *Tiêng*, cách, gõ tiếp vài chữ, xoá lùi về sau chữ *g* rồi bấm `s` là ra *Tiếng*;
   - hoặc bấm chuột, phím mũi tên tới ngay sau từ: *Viêt* thêm `j` thành *Việt*, *ban* thêm `j` thành *bạn*.
   - con trỏ nằm giữa một từ (ngay sau nó còn chữ) thì Mr TV gõ như chữ mới, không đụng vào từ đang có. Ở ứng dụng gõ đè cần quyền Trợ năng để đọc chữ trước con trỏ.
-  - Chrome, Zalo, VS Code và các ứng dụng Electron báo vị trí con trỏ chậm khoảng một giây: đặt con trỏ rồi chờ hơn một giây mới gõ dấu. Gõ ngay thì Mr TV coi là từ mới. Ứng dụng nào không cho đọc chữ thì xoá từ đó gõ lại.
+  - Chrome, Zalo, VS Code và các ứng dụng Electron báo vị trí con trỏ chậm khoảng một giây: đặt con trỏ rồi chờ khoảng hai giây mới gõ dấu. Gõ ngay thì Mr TV coi là từ mới. Ứng dụng nào không cho đọc chữ thì xoá từ đó gõ lại.
 - **Gõ tiếp từ cũ**: xoá lùi qua dấu cách hay dấu câu là quay lại từ trước, gõ tiếp như đang gõ dở: *hoa,* xoá dấu phẩy rồi bấm `f` → *hoà*; *viêt* xoá chữ *t*, gõ `n` → *viên*.
 - **ươ gõ một lần là ra**: `uow` → *ươ*, `nguowi` → *ngươi*. Riêng *thuở, huơ, khuơ* giữ "uơ" cho đúng chính tả.
 
@@ -122,7 +122,7 @@ Mở **Cài đặt › Gõ tắt** (hoặc menu Mr TV › **Gõ tắt…**). Gõ
 - **Tìm**: ô tìm phía trên bảng, gõ không dấu cũng được.
 - Chưa có gõ tắt nào thì bấm **Thêm 3 mẫu** để bắt đầu rồi sửa lại cho hợp với bạn.
 
-Chữ tắt chỉ gồm chữ không dấu và số, tối đa 20 ký tự. Gõ chữ tắt rồi bấm dấu cách (hoặc dấu câu). Chữ hoa đi theo cách gõ: `ksao` → *Không sao…*, `Ksao` → *Không sao…*, `KSAO` → *KHÔNG SAO…*. Muốn giữ đúng chữ tắt: bấm `esc` ngay sau khi câu hiện ra.
+Chữ tắt chỉ gồm chữ không dấu và số, tối đa 20 ký tự. Gõ chữ tắt rồi bấm dấu cách (hoặc dấu câu). Chữ hoa đi theo cách gõ: `ksao` → *Không sao…*, `Ksao` → *Không sao…*, `KSAO` → *KHÔNG SAO…*. Muốn giữ đúng chữ tắt: bấm `esc` ngay sau khi câu hiện ra (ở ứng dụng dùng Chữ gạch chân thì phải xoá rồi gõ lại).
 
 ## 6. Theo từng ứng dụng
 

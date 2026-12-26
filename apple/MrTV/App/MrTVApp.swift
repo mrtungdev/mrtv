@@ -191,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Bảng lệnh chạy trên chữ đang bôi đen.
     func openPalette(selection text: String, target: SelectionService.Target? = nil) {
-        palette.replaceSelection = { [weak self] out in self?.selection.replaceSelection(with: out, in: target) }
+        palette.replaceSelection = { [weak self] out in self?.selection.replaceSelection(with: out, original: text, in: target) }
         palette.show(selection: text, owner: target?.pid)
     }
 
