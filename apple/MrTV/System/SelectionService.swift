@@ -82,7 +82,11 @@ final class SelectionService {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return (value as! AXUIElement)
+        let element = value as! AXUIElement
+        // AXContext đặt 50 ms cho cả tiến trình (đang chờ phím). Ở đây chờ lâu hơn: ứng dụng chậm mà bị coi là không
+        // thay được thì chữ vừa được thay, vừa được dán thêm lần nữa.
+        AXUIElementSetMessagingTimeout(element, 1)
+        return element
     }
 
     /// Ô đang có focus (và tiến trình của nó), nil khi không có quyền hay ứng dụng không cho đọc.
@@ -104,6 +108,8 @@ final class SelectionService {
             enableAccessibilityForFrontApp()
             return .unknown
         }
+        // Chữ vừa bôi đen chưa có ở đây (hay còn là đoạn bôi đen trước): để nơi gọi chép bằng ⌘C.
+        if AXContext.lags(el) { return .unknown }
         var text: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &text) == .success,
               let s = text as? String else {
