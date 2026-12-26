@@ -89,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let me = AppDelegate.current else { return }
                 if !me.hotkeys.isRunning { me.hotkeys.start() }
                 if !TapTypist.shared.isRunning { TapTypist.shared.start() }
+                // Quyền vừa bị thu lại: tắt tap để bộ gõ gõ thay bằng chữ gạch chân.
+                if TapTypist.shared.isRunning && !Permissions.accessibility { TapTypist.shared.stop() }
                 // Phòng khi lỡ thông báo đổi nguồn nhập: tap không được kẹt ở trạng thái để phím đi nguyên.
                 TapTypist.shared.inputSourceChanged()
                 me.status?.refresh()

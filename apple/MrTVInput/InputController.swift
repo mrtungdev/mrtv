@@ -87,9 +87,19 @@ final class InputController: IMKInputController {
         MainActor.assumeIsolated {
             guard let event, event.type == .keyDown, let client = TextClientAdapter(sender) else { return false }
             if appliedVersion != InputMethodState.shared.version { refreshContext() }
-            if mode == .english || passThrough { return false }
+            if mode == .english { return false }
+            if passThrough && !tapBlocked {
+                if !session.marked.isEmpty { session.commit(client) }  // vừa hết bị chặn giữa chừng
+                return false
+            }
             return session.handle(Self.key(for: event), client: client)
         }
+    }
+
+    /// Ứng dụng khác đang bật chế độ nhập bảo mật: MrTV.app không thấy phím, bộ gõ gõ thay bằng chữ gạch chân.
+    /// Chính ứng dụng đang gõ bật (hỏi mật khẩu trong Terminal) thì để phím đi nguyên.
+    private var tapBlocked: Bool {
+        SecureInput.isOn && SecureInput.holder?.bundleIdentifier != bundleID
     }
 
     private static func key(for event: NSEvent) -> InputKey {

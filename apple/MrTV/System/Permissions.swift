@@ -45,13 +45,8 @@ enum Permissions {
 
     /// Tên ứng dụng đang bật chế độ nhập bảo mật (macOS chặn mọi bộ gõ), nếu có.
     static var secureInputApp: String? {
-        guard IsSecureEventInputEnabled() else { return nil }
-        let dict = CGSessionCopyCurrentDictionary() as? [String: Any]
-        if let pid = dict?["kCGSSessionSecureInputPID"] as? pid_t,
-           let app = NSRunningApplication(processIdentifier: pid) {
-            return app.localizedName
-        }
-        return "Một ứng dụng"
+        guard SecureInput.isOn else { return nil }
+        return SecureInput.holder?.localizedName ?? "Một ứng dụng"
     }
 }
 
