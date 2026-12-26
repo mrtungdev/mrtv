@@ -113,7 +113,7 @@ final class ShortcutStore: ObservableObject {
     func macOSConflict(_ action: ShortcutAction) -> String? {
         guard case .combo(let code, let mods, let key) = trigger(action),
               let name = Self.macOSShortcut(code: code, modifiers: mods) else { return nil }
-        return "\(mods.sorted().map(\.symbol).joined())\(key) cũng là phím \(name) của macOS, nên phím “\(action.title)” không chạy đúng. Đổi phím khác, hoặc tắt phím đó trong Cài đặt hệ thống › Bàn phím › Phím tắt."
+        return "\(mods.sorted().map(\.symbol).joined())\(key) là phím \(name) của macOS."
     }
 
     /// Tên phím tắt đang bật trong Cài đặt hệ thống trùng với tổ hợp này (đọc đúng máy người dùng,

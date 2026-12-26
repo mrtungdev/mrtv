@@ -732,7 +732,9 @@ struct KeysPane: View {
                         ShortcutField(action: .mrtv, store: store, message: $message)
                     }
                 }
-                if let message = message ?? store.macOSConflict(.toggle) ?? store.macOSConflict(.mrtv) {
+                if let message = message ?? (store.macOSConflict(.toggle) ?? store.macOSConflict(.mrtv)).map({
+                    "\($0) Đổi phím khác, hoặc tắt phím đó trong Cài đặt hệ thống › Bàn phím › Phím tắt."
+                }) {
                     Text(message).font(Fonts.text(11, .medium)).foregroundColor(Palette.bad).padding(.horizontal, 2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
