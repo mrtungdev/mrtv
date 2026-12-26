@@ -577,7 +577,7 @@ struct AppsPane: View {
                 (Text("Để Tự động là đủ: Mr TV chọn sẵn cho \(SharedStore.bundledProfiles.count) ứng dụng quen thuộc. Chỉ đổi khi một ứng dụng gõ sai dấu. ")
                     + Text("Gõ chuẩn").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" cho ứng dụng của Apple · ")
                     + Text("Gõ đè").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" xoá rồi gõ lại, cần quyền Trợ năng · ")
-                    + Text("Chữ gạch chân").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" khi chưa có quyền."))
+                    + Text("Chữ gạch chân").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" cho máy ảo, máy từ xa và khi chưa có quyền."))
                     .font(Fonts.text(11)).foregroundColor(Palette.ink2).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 2)
                 VStack(spacing: 0) {
