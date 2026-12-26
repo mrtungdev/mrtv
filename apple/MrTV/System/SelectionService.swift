@@ -61,10 +61,6 @@ final class SelectionService {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    private func focusedElement() -> AXUIElement? {
-        systemFocused()
-    }
-
     /// Electron (Claude, Slack, VS Code…) và Chromium chỉ mở cây trợ năng khi được nhờ.
     /// Nhờ một lần cho mỗi tiến trình; lần đọc sau sẽ được.
     private func enableAccessibilityForFrontApp() {
@@ -77,12 +73,15 @@ final class SelectionService {
 
     private var enabledPIDs = Set<pid_t>()
 
-    private func systemFocused() -> AXUIElement? {
+    private func focusedElement() -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return (value as! AXUIElement)
+        let element = value as! AXUIElement
+        // AXContext đặt 50 ms cho cả tiến trình (đang chờ phím); ở đây chờ lâu hơn một chút.
+        AXUIElementSetMessagingTimeout(element, 0.25)
+        return element
     }
 
     /// Ô đang có focus (và tiến trình của nó), nil khi không có quyền hay ứng dụng không cho đọc.
@@ -104,13 +103,20 @@ final class SelectionService {
             enableAccessibilityForFrontApp()
             return .unknown
         }
-        var text: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &text) == .success,
-              let s = text as? String else {
+        // Trang web của Chromium: chữ vừa bôi đen chưa có ở đây (hay còn là đoạn bôi đen trước), để nơi gọi chép bằng ⌘C.
+        // Vừa gõ chữ thì không có gì để chép.
+        let trace = TapTypist.shared.selection
+        let chromium = AXContext.field(el) == .chromium
+        if chromium, ProcessInfo.processInfo.systemUptime - trace.at < AXContext.chromiumLag {
+            return trace.maySelect ? .unknown : .empty
+        }
+        guard let s = selectedText(el) else {
             enableAccessibilityForFrontApp()
             return .unknown
         }
-        return s.isEmpty ? .empty : .text(Picked(text: s, rect: selectionRect(el)))
+        // Google Docs tự vẽ chữ: đang bôi đen mà Trợ năng vẫn báo rỗng.
+        if s.isEmpty { return chromium && trace.maySelect ? .unknown : .empty }
+        return .text(Picked(text: s, rect: selectionRect(el)))
     }
 
     /// Khung của vùng chọn, đổi sang toạ độ AppKit. Mép trái lấy theo chữ đầu tiên, mép dưới theo dòng cuối,
@@ -140,24 +146,41 @@ final class SelectionService {
         return rect
     }
 
-    /// Thay chữ đang bôi đen. Thử AX trước, không được thì dán.
-    /// Có `target` thì chỉ thay trong đúng ô đó: ô đã đóng (Spotlight tự đóng khi mất focus) hay focus đã sang
-    /// ô khác thì không dán bừa, mà chép kết quả vào clipboard để người dùng tự dán.
-    func replaceSelection(with text: String, in target: Target? = nil) {
-        guard let target else {
-            if let el = focusedElement(),
-               AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success {
-                return
-            }
-            return paste(text)
+    /// Thay chữ đang bôi đen (`original`). Thử AX trước, không được thì dán.
+    /// Có `target` thì chỉ thay trong đúng ô đó. Ô đã đóng (Spotlight tự đóng khi mất focus), focus đã sang ô khác, hay
+    /// chữ đang bôi đen không còn là `original` thì không thay bừa, mà chép kết quả vào clipboard để người dùng tự dán.
+    func replaceSelection(with text: String, original: String? = nil, in target: Target? = nil) {
+        guard let el = target?.element ?? focusedElement() else { return paste(text) }
+        // Trang web của Chromium báo chậm nên không so được; ở đó bấm ra ngoài là bảng lệnh đã đóng, không tới đây.
+        if let original, AXContext.field(el) != .chromium {
+            var now: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &now)
+            if result == .cannotComplete { return copyInstead(text, why: "Ứng dụng không trả lời") }
+            if let now = now as? String, now != original { return copyInstead(text, why: "Chữ bôi đen đã khác") }
         }
-        if AXUIElementSetAttributeValue(target.element, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success {
+        // Chờ lâu hơn khi đọc: ứng dụng chậm vẫn đang thay.
+        AXUIElementSetMessagingTimeout(el, 1)
+        switch AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, text as CFTypeRef) {
+        case .success:
             return
+        case .cannotComplete:
+            // Hết giờ chờ mà ứng dụng vẫn có thể thay sau đó: dán nữa là chữ vào hai lần.
+            return copyInstead(text, why: "Ứng dụng không trả lời")
+        default:
+            break
         }
-        if let now = focusedElement(), CFEqual(now, target.element) {
-            return paste(text)
-        }
-        Log.app.info("Ô đã bôi đen không còn focus: chép kết quả vào clipboard thay vì dán")
+        if target == nil || focusedElement().map({ CFEqual($0, el) }) == true { return paste(text) }
+        copyInstead(text, why: "Ô đã bôi đen không còn focus")
+    }
+
+    private func selectedText(_ el: AXUIElement) -> String? {
+        var text: CFTypeRef?
+        AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &text)
+        return text as? String
+    }
+
+    private func copyInstead(_ text: String, why: String) {
+        Log.app.info("\(why): chép kết quả vào clipboard thay vì dán")
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(text, forType: .string)
@@ -180,17 +203,7 @@ final class SelectionService {
 
     /// Dự phòng cho ứng dụng không cho đọc vùng chọn qua AX: chép bằng ⌘C.
     func copySelection(_ done: @escaping @MainActor (String?) -> Void) {
-        let board = NSPasteboard.general
-        let saved = PasteboardSnapshot(board)
-        let before = board.changeCount
-        sendKey(8, command: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            MainActor.assumeIsolated {
-                let copied = board.changeCount != before ? board.string(forType: .string) : nil
-                if copied != nil { saved.restore(to: board) }
-                done(copied)
-            }
-        }
+        PasteboardSnapshot.borrow(.general, copy: { sendKey(8, command: true) }, done: done)
     }
 
     private func sendKey(_ code: CGKeyCode, command: Bool) {

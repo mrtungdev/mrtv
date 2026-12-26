@@ -285,7 +285,7 @@ struct SetupBanner: View {
     var body: some View {
         if let blocker = setup.blocker {
             Banner(title: "\(blocker) đang chặn bộ gõ",
-                   detail: "macOS chặn mọi bộ gõ khi đang nhập mật khẩu. Rời ô mật khẩu là gõ lại được.") { EmptyView() }
+                   detail: "Đang nhập mật khẩu thì không gõ được dấu. Ở nơi khác, chữ đang gõ tạm có gạch chân.") { EmptyView() }
         } else if setup.source != .ready {
             Banner(title: setup.source.problem,
                    detail: "Chưa dùng bộ gõ Mr TV thì gõ phím nào cũng ra chữ không dấu.") {
@@ -293,7 +293,7 @@ struct SetupBanner: View {
             }
         } else if !setup.accessibility {
             Banner(title: "Mr TV chưa có quyền Trợ năng",
-                   detail: "Chưa gõ được ở Chrome, VS Code, Terminal và chưa đọc được chữ đang bôi đen.") {
+                   detail: "Ở Chrome, Zalo, VS Code, chữ đang gõ tạm có gạch chân; chưa đọc được chữ đang bôi đen.") {
                 Button("Cấp quyền…") { Permissions.askAccessibility() }
                     .buttonStyle(PrimaryButtonStyle())
             }

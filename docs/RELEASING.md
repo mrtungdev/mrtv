@@ -101,7 +101,8 @@ Thiếu bí mật thì workflow vẫn chạy nhưng tạo bản ký tạm. Bản
 - [ ] Cập nhật từ bản trước qua Sparkle: bộ gõ được cài lại, quyền còn nguyên
 - [ ] macOS 12 (máy ảo hoặc máy thật) và bản macOS mới nhất
 - [ ] Máy Intel và máy Apple silicon
-- [ ] Gõ `tieesng Vieejt dduowcj nguowif` trong TextEdit, Safari, Chrome, VS Code, Terminal, Zalo
+- [ ] Gõ `tieesng Vieejt dduowcj nguowif` trong TextEdit, Safari (thanh địa chỉ và Google Docs), Chrome, VS Code, Terminal, Word, Zalo, Raycast (ô tìm và AI Chat); gõ thật nhanh, chữ không đảo thứ tự
+- [ ] Zalo: bấm sang một hội thoại có ô trống, gõ ngay `nhes ` → *nhé*; làm lại, chờ 2 giây rồi mới gõ; gửi tin bằng ↩ rồi gõ tin sau ngay
 - [ ] `fn`, `⌥⌥` (có bôi đen, không bôi đen, và khi chưa chép chữ nào)
 - [ ] Sửa dấu từ đã gõ: bấm chuột sau *Viêt* rồi gõ `j` → *Việt*; xoá lùi qua dấu cách rồi gõ dấu
 - [ ] Ô mật khẩu: Mr TV tạm dừng và báo đúng

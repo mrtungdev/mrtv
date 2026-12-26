@@ -68,7 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TapTypist.shared.start()
         DarwinNotice.modeChanged.observe { Task { @MainActor in AppDelegate.current?.modeChanged() } }
         DarwinNotice.clientChanged.observe {
-            Task { @MainActor in TapTypist.shared.frontAppChanged(bundleID: SharedStore.activeClient) }
+            Task { @MainActor in
+                TapTypist.shared.frontAppChanged(bundleID: SharedStore.activeClient)
+                AppDelegate.current?.status?.refresh()
+            }
         }
 
         if !model.onboardingDone {
@@ -86,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let me = AppDelegate.current else { return }
                 if !me.hotkeys.isRunning { me.hotkeys.start() }
                 if !TapTypist.shared.isRunning { TapTypist.shared.start() }
+                // Quyền vừa bị thu lại: tắt tap để bộ gõ gõ thay bằng chữ gạch chân.
+                if TapTypist.shared.isRunning && !Permissions.accessibility { TapTypist.shared.stop() }
                 // Phòng khi lỡ thông báo đổi nguồn nhập: tap không được kẹt ở trạng thái để phím đi nguyên.
                 TapTypist.shared.inputSourceChanged()
                 me.status?.refresh()
@@ -186,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Bảng lệnh chạy trên chữ đang bôi đen.
     func openPalette(selection text: String, target: SelectionService.Target? = nil) {
-        palette.replaceSelection = { [weak self] out in self?.selection.replaceSelection(with: out, in: target) }
+        palette.replaceSelection = { [weak self] out in self?.selection.replaceSelection(with: out, original: text, in: target) }
         palette.show(selection: text, owner: target?.pid)
     }
 

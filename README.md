@@ -36,7 +36,7 @@ Mr TV giải quyết bằng ba điều:
 
 | | |
 |---|---|
-| **Chuẩn ở mọi nơi** | Chọn sẵn cách gõ cho từng ứng dụng. Ứng dụng của Apple dùng bộ gõ chuẩn của macOS, không gạch chân. Chrome, VS Code, Terminal dùng cách gõ đè, không mất chữ. |
+| **Chuẩn ở mọi nơi** | Chọn sẵn cách gõ cho từng ứng dụng. Ghi chú, Mail, Pages dùng bộ gõ chuẩn của macOS; trình duyệt, VS Code, Terminal dùng cách gõ đè. Cả hai đều không gạch chân. |
 | **Thông minh** | Bôi đen chữ rồi chạm `⌥⌥`: chuyển ngược chữ lỡ gõ khi đang ở chế độ Anh, sửa chữ lỗi font, số thành chữ, bỏ dấu… Chỉ hai phím cần nhớ. |
 | **Riêng tư và miễn phí** | Không gửi chữ bạn gõ ra ngoài, không lưu phím đã bấm. Mã nguồn mở, ai cũng kiểm tra được. Không quảng cáo, không bản trả phí. |
 
@@ -47,7 +47,7 @@ Lõi gõ viết bằng Rust, xử lý mỗi phím trong chưa tới một micro 
 - **Kiểu gõ:** Telex, Telex đơn giản, VNI. Gõ dấu ở đâu trong từ cũng được (`tiengs` hay `tieesng` đều ra *tiếng*).
 - **Đặt dấu** kiểu mới (hoà, thuỷ) hoặc kiểu cũ (hòa, thủy).
 - **Giữ nguyên từ tiếng Anh** khi bấm dấu cách (`progress`, `class`, `keep`, `pass`…); bấm `esc` để trả lại đúng phím vừa gõ.
-- **Cách gõ theo ứng dụng:** không gạch chân ở ứng dụng của Apple, gõ đè ở Chrome, VS Code, Terminal.
+- **Cách gõ theo ứng dụng:** gõ chuẩn ở Ghi chú, Mail, Pages; gõ đè ở trình duyệt, VS Code, Terminal. Cả hai đều không gạch chân.
 - **Nhớ Việt/Anh riêng cho từng ứng dụng**, bấm `fn` để đổi. Nhãn nhỏ hiện cạnh con trỏ chữ mỗi khi đổi.
 - **Gõ tắt** theo chữ hoa/thường: `ksao` → Không sao…, `KSAO` → KHÔNG SAO…
 - **Sửa dấu từ đã gõ:** đặt con trỏ sau từ (hay xoá lùi về đó) rồi gõ dấu.
@@ -177,9 +177,9 @@ Gõ `ksao` rồi bấm dấu cách là ra cả câu. Chữ hoa đi theo cách b�
 
 | Cách | Mặc định cho | Đặc điểm |
 |---|---|---|
-| Gõ chuẩn | Ghi chú, Mail, Pages, Safari, Xcode | Không gạch chân |
-| Gõ đè | Chrome, VS Code, Slack, Zalo, Word, Excel, Terminal, JetBrains và ứng dụng chưa có trong danh sách | Xoá rồi gõ lại, không gạch chân, cần quyền Trợ năng |
-| Chữ gạch chân | Spotlight; mọi ứng dụng khi chưa có quyền Trợ năng | Chữ đang gõ có gạch chân hay khung quanh chữ |
+| Gõ chuẩn | Ghi chú, Mail, Pages, Xcode | Không gạch chân |
+| Gõ đè | Safari, Chrome, VS Code, Slack, Zalo, Word, Excel, Terminal, JetBrains và ứng dụng chưa có trong danh sách | Xoá rồi gõ lại, không gạch chân, cần quyền Trợ năng |
+| Chữ gạch chân | Spotlight, máy ảo, máy từ xa; mọi ứng dụng khi chưa có quyền Trợ năng | Chữ đang gõ có gạch chân hay khung quanh chữ |
 
 Hướng dẫn đầy đủ: [docs/huong-dan-su-dung.md](docs/huong-dan-su-dung.md).
 
@@ -221,7 +221,7 @@ Hay gặp nhất: máy vẫn đang dùng bộ gõ khác (ABC hay U.S.), nên ph�
 <details>
 <summary><b>Biểu tượng có viền đứt, báo "đang chặn bộ gõ"</b></summary>
 
-Ô mật khẩu, trình quản lý mật khẩu và Terminal (khi bật **Secure Keyboard Entry**) chặn mọi bộ gõ. Mr TV báo tên ứng dụng đang chặn; rời ô mật khẩu là gõ lại được. Với Terminal: bỏ chọn **Terminal › Secure Keyboard Entry**.
+Ô mật khẩu, trình quản lý mật khẩu và Terminal (khi bật **Secure Keyboard Entry**) chặn mọi bộ gõ. Mr TV báo tên ứng dụng đang chặn; rời ô mật khẩu là gõ lại được. Trong lúc đó các ứng dụng khác vẫn gõ được, nhưng chữ đang gõ tạm có gạch chân. Với Terminal: bỏ chọn **Terminal › Secure Keyboard Entry**.
 </details>
 
 <details>

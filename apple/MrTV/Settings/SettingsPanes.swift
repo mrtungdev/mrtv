@@ -577,7 +577,7 @@ struct AppsPane: View {
                 (Text("Để Tự động là đủ: Mr TV chọn sẵn cho \(SharedStore.bundledProfiles.count) ứng dụng quen thuộc. Chỉ đổi khi một ứng dụng gõ sai dấu. ")
                     + Text("Gõ chuẩn").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" cho ứng dụng của Apple · ")
                     + Text("Gõ đè").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" xoá rồi gõ lại, cần quyền Trợ năng · ")
-                    + Text("Chữ gạch chân").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" khi chưa có quyền."))
+                    + Text("Chữ gạch chân").fontWeight(.semibold).foregroundColor(Palette.ink) + Text(" cho máy ảo, máy từ xa và khi chưa có quyền."))
                     .font(Fonts.text(11)).foregroundColor(Palette.ink2).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 2)
                 VStack(spacing: 0) {
@@ -655,7 +655,7 @@ struct AppsPane: View {
             .contentShape(Rectangle())
             .onTapGesture { selected = on ? nil : app.id }
             Picker("Việt/Anh trong \(app.name)", selection: Binding(
-                get: { SharedStore.rememberedMode(for: app.id) ?? SharedStore.mode(for: nil) },
+                get: { SharedStore.mode(for: app.id) },
                 set: { SharedStore.setRememberedMode($0, for: app.id); version += 1 })) {
                 Text("Tiếng Việt").tag(InputMode.vietnamese)
                 Text("Tiếng Anh").tag(InputMode.english)
@@ -732,7 +732,9 @@ struct KeysPane: View {
                         ShortcutField(action: .mrtv, store: store, message: $message)
                     }
                 }
-                if let message = message ?? store.macOSConflict(.toggle) ?? store.macOSConflict(.mrtv) {
+                if let message = message ?? (store.macOSConflict(.toggle) ?? store.macOSConflict(.mrtv)).map({
+                    "\($0) Đổi phím khác, hoặc tắt phím đó trong Cài đặt hệ thống › Bàn phím › Phím tắt."
+                }) {
                     Text(message).font(Fonts.text(11, .medium)).foregroundColor(Palette.bad).padding(.horizontal, 2)
                         .fixedSize(horizontal: false, vertical: true)
                 }

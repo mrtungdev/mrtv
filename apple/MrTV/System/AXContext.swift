@@ -5,40 +5,110 @@ import ApplicationServices
 /// trước con trỏ làm từ đang gõ. Gọi được từ luồng của event tap; chờ tối đa 50 ms mỗi lần hỏi.
 enum AXContext {
     private static let timeout: Float = 0.05
+    /// Trang web trong Chromium, Electron: cây Trợ năng ở đó mỗi giây mới cập nhật một lần. Vừa bấm chuột, bôi đen hay
+    /// bấm phím mũi tên thì nó còn báo chỗ cũ, có khi là chữ của hội thoại trước.
+    static let chromiumLag: TimeInterval = 1.5
 
-    /// Chữ trước con trỏ (tối đa `length` ký tự). nil khi đang bôi đen, con trỏ ở giữa một từ,
-    /// hay ứng dụng không cho đọc.
-    static func textBeforeCaret(length: Int = 32) -> String? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, timeout)
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = focused as! AXUIElement
-        AXUIElementSetMessagingTimeout(element, timeout)
-        var rangeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
-              let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return nil }
-        var range = CFRange()
-        guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range), range.length == 0, range.location > 0 else { return nil }
-        if let after = string(element, CFRange(location: range.location, length: 1)),
-           let next = after.unicodeScalars.first, CharacterSet.alphanumerics.contains(next) {
-            return nil
-        }
-        let start = max(0, range.location - length)
-        return string(element, CFRange(location: start, length: range.location - start))
+    /// Ứng dụng không trả lời kịp, hay ô vừa đóng. Phải bỏ cả lượt đọc: thiếu chữ sau con trỏ, hay nhầm trang web
+    /// với ô thường, là sửa sai chữ.
+    private struct NoAnswer: Error {}
+
+    /// Loại ô đang gõ. Thanh địa chỉ của Chromium là ô thường, đọc được ngay; của Firefox thì giống trang web.
+    enum Field { case native, chromium, webkit, gecko }
+
+    static func field(_ element: AXUIElement) -> Field? { try? classify(element) }
+
+    /// Loại của ô đang nhận phím; nil khi không đọc được. Gọi được từ luồng của event tap.
+    static func focusedField() -> Field? { focusedElement().flatMap(field) }
+
+    private static func classify(_ element: AXUIElement) throws -> Field {
+        var out: CFArray?
+        // Ô nào cũng có tên thuộc tính; không có là ô vừa đóng.
+        guard AXUIElementCopyAttributeNames(element, &out) == .success, let names = out as? [String], !names.isEmpty else { throw NoAnswer() }
+        guard names.contains("AXStartTextMarker") else { return .native }
+        if names.contains("ChromeAXNodeId") { return .chromium }
+        return names.contains("AXIntersectionWithSelectionRange") ? .webkit : .gecko
     }
 
-    /// Số đơn vị UTF-16 đang bôi đen trong ô đang gõ (0 là không bôi đen); nil khi ứng dụng không cho đọc.
+    /// Chữ trước con trỏ (tối đa `length` ký tự). nil khi đang bôi đen, con trỏ ở giữa một từ,
+    /// hay ứng dụng không cho đọc. `idle`: số giây từ phím hay cú bấm chuột trước đó.
+    static func textBeforeCaret(length: Int = 32, idle: TimeInterval) -> String? {
+        guard let element = focusedElement() else { return nil }
+        return try? textBeforeCaret(element, length, idle)
+    }
+
+    private static func textBeforeCaret(_ element: AXUIElement, _ length: Int, _ idle: TimeInterval) throws -> String? {
+        let field = try classify(element)
+        if field == .chromium && idle < chromiumLag { return nil }
+        guard let range = try selectedRange(element), range.length == 0, range.location > 0 else { return nil }
+        let start = max(0, range.location - length)
+        let around = field == .native
+            ? (before: try string(element, CFRange(location: start, length: range.location - start)),
+               after: try string(element, CFRange(location: range.location, length: 1)))
+            : try webText(element)
+        if let next = around.after?.unicodeScalars.first, CharacterSet.alphanumerics.contains(next) { return nil }
+        return around.before.map { String($0.suffix(length)) }
+    }
+
+    /// Trang web: chữ trước và sau con trỏ trong đúng nút chữ đang chứa nó; nil khi con trỏ không nằm trong chữ.
+    /// Đọc theo vị trí ở đây lấy nhầm: Chromium tính cả chữ gợi ý mờ của ô trống ("Nhập @, tin nhắn tới Hoa") và bỏ mất
+    /// chỗ xuống dòng, nên "từ đang gõ" thành tên người nhận, hay từ cuối của dòng trên.
+    private static func webText(_ element: AXUIElement) throws -> (before: String?, after: String?) {
+        guard let selection = try attribute(element, "AXSelectedTextMarkerRange"),
+              CFGetTypeID(selection) == AXTextMarkerRangeGetTypeID() else { return (nil, nil) }
+        let caret = AXTextMarkerRangeCopyStartMarker(selection as! AXTextMarkerRange)
+        guard let found = try ask(element, "AXUIElementForTextMarker", caret),
+              CFGetTypeID(found) == AXUIElementGetTypeID() else { return (nil, nil) }
+        let node = found as! AXUIElement
+        // Có nút con: con trỏ ở ô trống hay cạnh emoji, không nằm trong chữ. Số nút âm (Chromium trả dạng chữ): chữ do
+        // CSS vẽ ra, như dòng gợi ý của Notion.
+        guard (try attribute(node, kAXChildrenAttribute) as? [Any] ?? []).isEmpty,
+              try attribute(node, "ChromeAXNodeId").map({ Int("\($0)") ?? -1 }) ?? 0 >= 0,
+              let whole = try ask(element, "AXTextMarkerRangeForUIElement", node),
+              CFGetTypeID(whole) == AXTextMarkerRangeGetTypeID() else { return (nil, nil) }
+        func text(_ from: AXTextMarker, _ to: AXTextMarker) throws -> String? {
+            try ask(element, "AXStringForTextMarkerRange", AXTextMarkerRangeCreate(nil, from, to)) as? String
+        }
+        let before = try text(AXTextMarkerRangeCopyStartMarker(whole as! AXTextMarkerRange), caret)
+        guard var after = try text(caret, AXTextMarkerRangeCopyEndMarker(whole as! AXTextMarkerRange)) else { return (nil, nil) }
+        // Cuối nút chữ chưa chắc là cuối từ: nửa sau của từ có thể ở nút bên cạnh ("vi" đậm, "ết" thường).
+        if after.isEmpty, let next = try ask(element, "AXNextTextMarkerForTextMarker", caret),
+           CFGetTypeID(next) == AXTextMarkerGetTypeID() {
+            // Hết ô thì Chromium trả nil ở đây: sau con trỏ không còn chữ.
+            after = try text(caret, next as! AXTextMarker) ?? ""
+        }
+        return (before, after)
+    }
+
+    /// Số đơn vị UTF-16 đang bôi đen trong ô đang gõ (0 là không bôi đen); nil khi không đọc được.
+    /// Trang web của Chromium luôn là 0: ở đó đọc ra chỗ cũ (xem `chromiumLag`), mà ô có gợi ý tự điền thì hiếm.
     /// Gọi được từ luồng của event tap.
     static func selectionLength() -> Int? {
         guard let element = focusedElement() else { return nil }
-        var rangeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
-              let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return nil }
+        return try? classify(element) == .chromium ? 0 : selectedRange(element)?.length
+    }
+
+    private static func selectedRange(_ element: AXUIElement) throws -> CFRange? {
         var range = CFRange()
-        guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range) else { return nil }
-        return range.length
+        guard let value = try attribute(element, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
+        return range
+    }
+
+    private static func attribute(_ element: AXUIElement, _ name: String) throws -> CFTypeRef? {
+        var out: CFTypeRef?
+        return try answered(AXUIElementCopyAttributeValue(element, name as CFString, &out)) ? out : nil
+    }
+
+    private static func ask(_ element: AXUIElement, _ name: String, _ argument: CFTypeRef) throws -> CFTypeRef? {
+        var out: CFTypeRef?
+        return try answered(AXUIElementCopyParameterizedAttributeValue(element, name as CFString, argument, &out)) ? out : nil
+    }
+
+    /// false: ứng dụng trả lời là không có thuộc tính này.
+    private static func answered(_ error: AXError) throws -> Bool {
+        if error == .cannotComplete || error == .invalidUIElement { throw NoAnswer() }
+        return error == .success
     }
 
     /// Khung con trỏ chữ trên màn hình (toạ độ AppKit), để nhãn Việt/Anh hiện ngay dưới chỗ đang gõ.
@@ -46,11 +116,7 @@ enum AXContext {
     @MainActor
     static func caretRect() -> CGRect? {
         guard Permissions.accessibility, let element = focusedElement() else { return nil }
-        var rangeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
-              let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return nil }
-        var range = CFRange()
-        guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range) else { return nil }
+        guard let range = try? selectedRange(element) else { return nil }
         // Khung của ký tự ngay trước con trỏ (con trỏ ở đầu ô thì ký tự sau nó).
         let before = range.location > 0
         let probe = CFRange(location: before ? range.location - 1 : range.location, length: 1)
@@ -112,18 +178,12 @@ enum AXContext {
         return CGRect(x: r.minX, y: height - r.maxY, width: r.width, height: r.height)
     }
 
-    private static func string(_ element: AXUIElement, _ range: CFRange) -> String? {
+    private static func string(_ element: AXUIElement, _ range: CFRange) throws -> String? {
         var r = range
         guard let value = AXValueCreate(.cfRange, &r) else { return nil }
-        var out: CFTypeRef?
-        if AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString, value, &out) == .success,
-           let s = out as? String {
-            return s
-        }
+        if let s = try ask(element, kAXStringForRangeParameterizedAttribute, value) as? String { return s }
         // Ứng dụng không hỗ trợ đọc theo khoảng: đọc cả giá trị rồi cắt (chỉ với ô ngắn).
-        var whole: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &whole) == .success,
-              let text = whole as? String else { return nil }
+        guard let text = try attribute(element, kAXValueAttribute) as? String else { return nil }
         let utf16 = Array(text.utf16)
         guard utf16.count < 200_000, range.location >= 0, range.location + range.length <= utf16.count else { return nil }
         return String(utf16CodeUnits: Array(utf16[range.location..<range.location + range.length]), count: range.length)

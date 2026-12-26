@@ -44,7 +44,7 @@ struct HelpArticle: Identifiable {
                                 "esc ngay sau một gõ tắt vừa bung cũng lấy lại chữ tắt."],
                         actions: [("Mở Cài đặt › Gõ chữ", .settings(.typing))]),
             HelpArticle(id: "mat-khau", title: "Ô mật khẩu chặn bộ gõ",
-                        intro: "Khi đang nhập mật khẩu, macOS chặn mọi bộ gõ. Biểu tượng Mr TV có viền đứt; rời ô mật khẩu là gõ lại được."),
+                        intro: "Khi đang nhập mật khẩu, macOS chặn mọi bộ gõ. Biểu tượng Mr TV có viền đứt; rời ô mật khẩu là gõ lại được. Ứng dụng khác vẫn gõ được, chữ đang gõ tạm có gạch chân."),
             HelpArticle(id: "mat-quyen", title: "Mất quyền sau khi cập nhật macOS",
                         intro: "Cập nhật macOS đôi khi tắt quyền Trợ năng mà không báo.",
                         steps: ["Mở Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng.",

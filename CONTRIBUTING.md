@@ -132,10 +132,10 @@ Ca thử cũng tự kiểm tra chiều ngược lại: chữ phải ra, khi đ�
 2. Thêm vào `apple/Shared/Resources/app-profiles.json`:
 
    ```json
-   { "bundleID": "com.vng.zalo", "name": "Zalo", "path": "tap", "delayMs": 10 }
+   { "bundleID": "com.vng.zalo", "name": "Zalo", "path": "tap", "delayMs": 4 }
    ```
 
-   `path` là `direct` (gõ chuẩn, không gạch chân), `composing` (chữ đang soạn, an toàn nhất) hoặc `tap` (gõ đè). `delayMs` chỉ dùng cho `tap`: độ trễ giữa các phím tổng hợp.
+   `path` là `direct` (gõ chuẩn, không gạch chân), `composing` (chữ đang soạn, an toàn nhất) hoặc `tap` (gõ đè). `delayMs` chỉ dùng cho `tap`: số mili giây chờ giữa loạt phím xoá và chữ mới. `"fixAutocomplete": true` cho ứng dụng có ô tự điền, như thanh địa chỉ trình duyệt.
 3. Thử bằng `make install`, rồi kéo `MrTV.app` vào Ứng dụng. Gõ nhanh một đoạn dài, có xoá lùi, trong ô chat, ô tìm kiếm và ô có gợi ý tự động. Chọn cách cho **0 lần mất chữ**; nếu nhiều cách cùng đạt, chọn cách không gạch chân.
 4. Ghi trong PR: phiên bản ứng dụng, phiên bản macOS, các cách đã thử.
 

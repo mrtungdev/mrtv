@@ -6,6 +6,9 @@ private final class FakeClient: TextClient {
     var caret = 0
     var marked: [UInt16] = []
     var markedStart = 0
+    /// Ô tự điền (thanh địa chỉ): gõ trúng phần đầu thì phần còn lại hiện ra, bôi đen ngay sau con trỏ.
+    var completion: [UInt16] = []
+    var selected = 0
 
     var visible: String {
         var all = text
@@ -14,7 +17,7 @@ private final class FakeClient: TextClient {
     }
 
     func selectedRange() -> NSRange {
-        NSRange(location: marked.isEmpty ? caret : markedStart + marked.count, length: 0)
+        NSRange(location: marked.isEmpty ? caret : markedStart + marked.count, length: selected)
     }
 
     func string(in range: NSRange) -> String? {
@@ -37,11 +40,17 @@ private final class FakeClient: TextClient {
                 caret = markedStart
                 marked = []
             }
+            text.removeSubrange(caret..<caret + selected)
             text.insert(contentsOf: u, at: caret)
             caret += u.count
         } else {
             text.replaceSubrange(replacementRange.location..<replacementRange.location + replacementRange.length, with: u)
             caret = replacementRange.location + u.count
+        }
+        selected = 0
+        if caret == text.count, completion.starts(with: text) {
+            text = completion
+            selected = text.count - caret
         }
     }
 
@@ -56,7 +65,10 @@ private final class FakeClient: TextClient {
         case .char(let c):
             insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0))
         case .backspace:
-            if caret > 0 {
+            if selected > 0 {
+                text.removeSubrange(caret..<caret + selected)
+                selected = 0
+            } else if caret > 0 {
                 text.remove(at: caret - 1)
                 caret -= 1
             }
@@ -111,6 +123,64 @@ final class InputSessionTests: XCTestCase {
         // Người dùng bấm chuột ra sau chữ "a" rồi xoá "a" và dấu cách: không được sửa nhầm thành "Tiếng".
         client.caret = 7
         XCTAssertEqual(type("\u{8}\u{8}s", path: .direct, client: client, session: session), "Tiêngsbc")
+    }
+
+    func testInlineCompletionKeepsWord() {
+        let address = FakeClient()
+        address.completion = Array("tiemnet.vn".utf16)
+        XCTAssertEqual(type("tieengs", path: .direct, client: address), "tiếng")
+        // Phím xoá chỉ xoá phần tự điền "ngdan.vn"; gõ f vẫn sửa được "hoa".
+        let search = FakeClient()
+        search.completion = Array("hoangdan.vn".utf16)
+        XCTAssertEqual(type("hoa\u{8}f", path: .direct, client: search), "hoà")
+    }
+
+    func testSelectionAfterCaretIsNotCompletion() {
+        // Gõ trước chữ có sẵn rồi bôi đen chính chữ đó: không phải phần tự điền, esc không được xoá nó.
+        let escaped = FakeClient("XYZ", caret: 0)
+        let session = InputSession()
+        _ = type("aa", path: .direct, client: escaped, session: session)
+        escaped.selected = 3
+        XCTAssertEqual(type("\u{1b}", path: .direct, client: escaped, session: session), "âXYZ")
+        // Gõ đè lên vùng bôi đen là từ mới, không bỏ dấu vào chữ trước nó.
+        let replaced = FakeClient("XYZ", caret: 0)
+        let again = InputSession()
+        _ = type("a", path: .direct, client: replaced, session: again)
+        replaced.selected = 3
+        XCTAssertEqual(type("s", path: .direct, client: replaced, session: again), "as")
+    }
+
+    func testCoverHandsOverAfterWord() {
+        // Chế độ nhập bảo mật tắt giữa từ "tiếng": bộ gõ gõ nốt, gõ đè bắt đầu từ từ sau.
+        var cover = Cover(isOn: true)
+        let keys = "ng s ".unicodeScalars.map { InputKey.char($0) }
+        XCTAssertEqual(keys.map { cover.take($0) }, [true, true, true, false, false])
+        // Phím mà bộ gõ có thể không thấy thì chưa đổi.
+        cover.isOn = true
+        XCTAssertTrue(cover.take(InputKey(code: 36, modified: false, typed: "\r")))
+        XCTAssertTrue(cover.take(InputKey(code: 8, modified: true, typed: "c")))
+        XCTAssertTrue(cover.isOn)
+    }
+
+    func testSharedFlagIsReadWithoutMainThread() {
+        // Hai tiến trình là hai bản của cùng một cờ. Luồng chính (bài thử này) không chạy run loop.
+        let name = "dev.mrtung.mrtv.tests.\(UUID().uuidString)"
+        let ime = SharedFlag(name), tap = SharedFlag(name)
+        func next() -> Bool? {
+            for _ in 0..<200 {
+                if let value = tap.changed() { return value }
+                usleep(1000)
+            }
+            return nil
+        }
+        XCTAssertNil(tap.changed())
+        ime.set(true)
+        XCTAssertEqual(next(), true)
+        XCTAssertNil(tap.changed())
+        // MrTV.app mở lại sau khi từ đó đã gõ xong: cờ còn bật nhưng không phải thay đổi mới.
+        XCTAssertNil(SharedFlag(name).changed())
+        ime.set(false)
+        XCTAssertEqual(next(), false)
     }
 
     func testResumeWordBeforeCaret() {
@@ -176,6 +246,37 @@ final class InputSessionTests: XCTestCase {
         XCTAssertEqual(TextTool.fromTCVN3.run("ViÖt Nam"), "Việt Nam")
         XCTAssertEqual(TextTool.numberWords.run("1500"), "một nghìn năm trăm")
         XCTAssertFalse(TypingEngine.coreVersion.isEmpty)
+    }
+}
+
+final class SelectionTraceTests: XCTestCase {
+    func testOnlySelectingActionsCount() {
+        var trace = SelectionTrace()
+        XCTAssertFalse(trace.maySelect)
+        // Bấm một cái thì không, kéo thì có.
+        trace.mouseDown(at: CGPoint(x: 10, y: 10), clicks: 1, shift: false, time: 1)
+        trace.mouseUp(at: CGPoint(x: 11, y: 10), time: 1.1)
+        XCTAssertFalse(trace.maySelect)
+        trace.mouseDown(at: CGPoint(x: 10, y: 10), clicks: 1, shift: false, time: 2)
+        trace.mouseUp(at: CGPoint(x: 90, y: 10), time: 2.5)
+        XCTAssertTrue(trace.maySelect)
+        // Gõ chữ thì hết. Phím tắt có thể bôi đen (⌘D ở VS Code), trừ dán.
+        trace.key(code: 17, command: false, modified: false, shift: false, time: 3)
+        XCTAssertFalse(trace.maySelect)
+        trace.key(code: 2, command: true, modified: true, shift: false, time: 3.5)
+        XCTAssertTrue(trace.maySelect)
+        trace.key(code: 9, command: true, modified: true, shift: false, time: 4)
+        XCTAssertFalse(trace.maySelect)
+        XCTAssertEqual(trace.at, 4)
+        // ⇧← bôi đen, ← thì thôi, ⌘A bôi đen cả ô, bấm đúp bôi đen một từ.
+        trace.key(code: 123, command: false, modified: false, shift: true, time: 5)
+        XCTAssertTrue(trace.maySelect)
+        trace.key(code: 123, command: false, modified: false, shift: false, time: 6)
+        XCTAssertFalse(trace.maySelect)
+        trace.key(code: 0, command: true, modified: true, shift: false, time: 7)
+        XCTAssertTrue(trace.maySelect)
+        trace.mouseDown(at: .zero, clicks: 2, shift: false, time: 8)
+        XCTAssertTrue(trace.maySelect)
     }
 }
 

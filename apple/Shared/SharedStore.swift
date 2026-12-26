@@ -1,4 +1,5 @@
 import Foundation
+import notify
 import os
 
 /// Nhật ký của Mr TV. Không bao giờ ghi chữ người dùng gõ.
@@ -76,24 +77,29 @@ enum SharedStore {
 
     static var rememberModePerApp: Bool {
         get { defaults.object(forKey: Key.rememberPerApp) as? Bool ?? true }
-        set { defaults.set(newValue, forKey: Key.rememberPerApp) }
+        set {
+            defaults.set(newValue, forKey: Key.rememberPerApp)
+            // Chế độ chung còn lại từ lần tắt trước là chuyện cũ: bắt đầu lại bằng tiếng Việt.
+            if !newValue { defaults.removeObject(forKey: Key.globalMode) }
+        }
     }
 
+    /// Nhớ theo ứng dụng thì ứng dụng chưa chọn bao giờ là tiếng Việt: đổi sang Anh ở VS Code không được kéo theo Zalo.
     static func mode(for bundleID: String?) -> InputMode {
-        if rememberModePerApp, let id = bundleID,
-           let raw = (defaults.dictionary(forKey: Key.modes) as? [String: String])?[id],
-           let m = InputMode(rawValue: raw) {
-            return m
+        let raw: String?
+        if rememberModePerApp, let id = bundleID {
+            raw = (defaults.dictionary(forKey: Key.modes) as? [String: String])?[id]
+        } else {
+            raw = defaults.string(forKey: Key.globalMode)
         }
-        return InputMode(rawValue: defaults.string(forKey: Key.globalMode) ?? "") ?? .vietnamese
+        return raw.flatMap(InputMode.init(rawValue:)) ?? .vietnamese
     }
 
     static func setMode(_ mode: InputMode, for bundleID: String?) {
-        defaults.set(mode.rawValue, forKey: Key.globalMode)
         if rememberModePerApp, let id = bundleID {
-            var all = defaults.dictionary(forKey: Key.modes) as? [String: String] ?? [:]
-            all[id] = mode.rawValue
-            defaults.set(all, forKey: Key.modes)
+            setRememberedMode(mode, for: id)
+        } else {
+            defaults.set(mode.rawValue, forKey: Key.globalMode)
         }
         DarwinNotice.modeChanged.post()
     }
@@ -119,11 +125,6 @@ enum SharedStore {
     /// Ứng dụng người dùng đã tự chọn cách gõ.
     static var overriddenApps: [String] {
         Array((defaults.dictionary(forKey: Key.overrides) as? [String: String] ?? [:]).keys)
-    }
-
-    /// Chế độ Việt/Anh đã nhớ cho ứng dụng, không tính chế độ chung.
-    static func rememberedMode(for bundleID: String) -> InputMode? {
-        (defaults.dictionary(forKey: Key.modes) as? [String: String])?[bundleID].flatMap(InputMode.init(rawValue:))
     }
 
     /// Đặt chế độ nhớ cho một ứng dụng từ Cài đặt: không đổi chế độ đang gõ.
@@ -194,8 +195,10 @@ enum SharedStore {
         return defaults.string(forKey: Key.activeClient)
     }
 
+    /// Báo cả khi vẫn là ứng dụng đã báo lần trước: giữa hai lần mở Raycast, MrTV.app có thể đã chuyển sang ứng dụng
+    /// vừa mở (theo ứng dụng đứng trước). Không báo lại thì nó gõ trong Raycast bằng hồ sơ và chế độ của ứng dụng kia.
     static func reportClient(_ bundleID: String?) {
-        guard let bundleID, defaults.string(forKey: Key.activeClient) != bundleID else { return }
+        guard let bundleID else { return }
         defaults.set(bundleID, forKey: Key.activeClient)
         DarwinNotice.clientChanged.post()
     }
@@ -249,6 +252,36 @@ enum DarwinNotice: String {
     /// Gọi `handler` trên luồng chính mỗi khi có thông báo, kể cả từ tiến trình khác.
     func observe(_ handler: @escaping @Sendable () -> Void) {
         DarwinCenter.shared.observe(rawValue, handler)
+    }
+}
+
+/// Cờ bật tắt dùng chung giữa hai tiến trình. `DarwinNotice` đến nơi qua luồng chính nên có thể tới sau vài phím;
+/// cờ này hỏi được ngay trên luồng của tap, lúc phím tới.
+final class SharedFlag: @unchecked Sendable {
+    private let name: String
+    private var token: Int32 = NOTIFY_TOKEN_INVALID
+
+    init(_ name: String) {
+        self.name = name
+        notify_register_check(name, &token)
+        // Lần hỏi đầu sau khi đăng ký luôn báo có đổi, nhưng đó là giá trị cũ: cờ của một từ đã gõ xong vẫn còn bật.
+        _ = changed()
+    }
+
+    deinit { notify_cancel(token) }
+
+    func set(_ on: Bool) {
+        notify_set_state(token, on ? 1 : 0)
+        notify_post(name)
+    }
+
+    /// Giá trị mới; nil khi không ai đặt lại từ lần hỏi trước (hay từ lúc tạo).
+    func changed() -> Bool? {
+        var fresh: Int32 = 0
+        var state: UInt64 = 0
+        guard notify_check(token, &fresh) == NOTIFY_STATUS_OK, fresh != 0,
+              notify_get_state(token, &state) == NOTIFY_STATUS_OK else { return nil }
+        return state == 1
     }
 }
 

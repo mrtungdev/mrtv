@@ -43,6 +43,66 @@ final class PasteboardSnapshotTests: XCTestCase {
         XCTAssertEqual(board.data(forType: .tiff), Data([1, 2, 3]))
     }
 
+    /// Chép qua clipboard; `write` là việc ứng dụng làm khi nhận ⌘C.
+    @MainActor
+    private func borrow(_ write: @escaping @MainActor () -> Void) -> String? {
+        var got: String?
+        let done = expectation(description: "xong")
+        PasteboardSnapshot.borrow(board, copy: { write() }, done: { got = $0; done.fulfill() })
+        wait(for: [done], timeout: 2)
+        return got
+    }
+
+    @MainActor
+    func testBorrowWaitsForSlowCopy() {
+        board.clearContents()
+        board.setString("cũ", forType: .string)
+        let board = board!
+        let text = borrow {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                board.clearContents()
+                board.setString("vừa chép", forType: .string)
+            }
+        }
+        XCTAssertEqual(text, "vừa chép")
+        XCTAssertEqual(board.string(forType: .string), "cũ")
+    }
+
+    @MainActor
+    func testBorrowRestoresWhenNoTextCopied() {
+        board.clearContents()
+        board.setString("cũ", forType: .string)
+        // Đang chọn một ảnh.
+        XCTAssertNil(borrow { [board] in
+            board!.clearContents()
+            board!.setData(Data([1, 2, 3]), forType: .tiff)
+        })
+        XCTAssertEqual(board.string(forType: .string), "cũ")
+        // VS Code không bôi đen gì: chép cả dòng.
+        XCTAssertNil(borrow { [board] in
+            board!.clearContents()
+            board!.setString("cả dòng", forType: .string)
+            board!.setData("{\"isFromEmptySelection\":true}".data(using: .utf16LittleEndian)!, forType: .init("org.chromium.web-custom-data"))
+        })
+        XCTAssertEqual(board.string(forType: .string), "cũ")
+    }
+
+    @MainActor
+    func testBorrowLeavesNewerCopyAlone() {
+        board.clearContents()
+        board.setString("cũ", forType: .string)
+        let board = board!
+        XCTAssertNil(borrow {
+            board.clearContents()
+            board.setData(Data([1, 2, 3]), forType: .tiff)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                board.clearContents()
+                board.setString("người dùng vừa chép", forType: .string)
+            }
+        })
+        XCTAssertEqual(board.string(forType: .string), "người dùng vừa chép")
+    }
+
     func testKeepsEveryItem() {
         board.clearContents()
         board.writeObjects(["một" as NSString, "hai" as NSString])
