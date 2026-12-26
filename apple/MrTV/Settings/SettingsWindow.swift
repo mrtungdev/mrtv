@@ -77,9 +77,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func show(_ pane: SettingsPane? = nil) {
         if let pane { router.go(pane) }
+        router.isVisible = true
         router.tick += 1
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        router.isVisible = false
     }
 }
 
@@ -89,6 +94,8 @@ final class SettingsRouter: ObservableObject {
     @Published var search = ""
     /// Tăng mỗi lần mở cửa sổ, để đọc lại trạng thái bộ gõ và quyền.
     @Published var tick = 0
+    /// Chỉ hỏi quyền định kỳ khi cửa sổ đang mở, tránh gọi TCC IPC liên tục lúc cửa sổ đã đóng.
+    @Published var isVisible = false
     /// Đang mở sheet Từ tiếng Anh.
     @Published var englishSheet = false
     private var back: [SettingsPane] = []
@@ -163,7 +170,10 @@ struct SettingsView: View {
         .font(Fonts.text(13))
         .foregroundColor(Palette.ink)
         .ignoresSafeArea(.container, edges: .top)
-        .onReceive(timer) { _ in reload() }
+        .onReceive(timer) { _ in
+            guard router.isVisible else { return }
+            reload()
+        }
         .onChange(of: router.tick) { _ in reload() }
     }
 

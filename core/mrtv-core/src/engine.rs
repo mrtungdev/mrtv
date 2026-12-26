@@ -373,7 +373,8 @@ impl Engine {
         self.key_buf.clear();
         self.key_buf
             .extend(self.raw.iter().map(|c| c.to_ascii_lowercase()));
-        self.word.free = !(self.english.contains(&self.key_buf)
+        self.word.free = !(self.cfg.restore_english
+            && self.english.contains(&self.key_buf)
             && !self.english_off.contains(&self.key_buf))
             && !self.exceptions.contains(&self.key_buf);
         let method = self.cfg.method;
@@ -958,10 +959,47 @@ mod tests {
         assert_eq!(telex("nguowi"), "ngươi");
         assert_eq!(telex("dduow"), "đươ");
         assert_eq!(telex("uwow"), "ươ");
+        assert_eq!(telex("uwoww"), "uow");
         assert_eq!(telex("huow"), "huơ");
         assert_eq!(telex("thuowr"), "thuở");
         assert_eq!(telex("huowu"), "hươu");
         assert_eq!(telex("quow"), "quơ");
+        // Gõ `uw` rồi `o` cũng tự thành `ươ` (và gõ thêm `w` theo thói quen vẫn giữ `ươ`).
+        assert_eq!(telex("dduwocj"), "được");
+        assert_eq!(telex("dduwowcj"), "được");
+        assert_eq!(telex("dduwocwj"), "được");
+        assert_eq!(telex("truwong"), "trương");
+        assert_eq!(telex("thuwongf"), "thường");
+        assert_eq!(telex("thuwowngf"), "thường");
+        assert_eq!(telex("nguwoif"), "người");
+        assert_eq!(telex("buwoir"), "bưởi");
+        assert_eq!(telex("buwowir"), "bưởi");
+        assert_eq!(telex("huwo"), "huơ");
+        assert_eq!(telex("thuwor"), "thuở");
+        // Không biến `w` đứng riêng + `o` thành `ươ` kẻo "won" thành "ươn".
+        assert_eq!(telex("won "), "won ");
+    }
+
+    #[test]
+    fn repeat_late_mark_undoes_diacritic() {
+        assert_eq!(telex("toioo"), "toio");
+        assert_eq!(telex("vietee"), "viete");
+        assert_eq!(telex("duongww"), "duongw");
+        assert_eq!(telex("vangww"), "vangw");
+        assert_eq!(telex("nhungww"), "nhungw");
+    }
+
+    #[test]
+    fn restore_english_off_keeps_free_marks() {
+        let mut e = Engine::new(Config {
+            restore_english: false,
+            ..Config::default()
+        });
+        assert_eq!(e.type_str("data"), "dât");
+        // Từ người dùng tự thêm vào danh sách ngoại lệ vẫn được giữ nguyên.
+        e.set_exceptions(["data".to_string()]);
+        e.reset();
+        assert_eq!(e.type_str("data "), "data ");
     }
 
     #[test]

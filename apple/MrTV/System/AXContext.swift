@@ -2,38 +2,66 @@ import AppKit
 import ApplicationServices
 
 /// Đọc chữ ngay trước con trỏ qua Trợ năng, cho đường B (gõ đè): con trỏ vừa đổi chỗ thì lấy từ
-/// trước con trỏ làm từ đang gõ. Gọi được từ luồng của event tap; chờ tối đa 50 ms mỗi lần hỏi.
+/// trước con trỏ làm từ đang gõ. Gọi được từ luồng của event tap; chờ tối đa 25 ms mỗi lần hỏi.
 enum AXContext {
-    private static let timeout: Float = 0.05
+    private static let tapTimeout: Float = 0.025
+    private static let uiTimeout: Float = 0.05
     /// Trang web trong Chromium, Electron: cây Trợ năng ở đó mỗi giây mới cập nhật một lần. Vừa bấm chuột, bôi đen hay
     /// bấm phím mũi tên thì nó còn báo chỗ cũ, có khi là chữ của hội thoại trước.
     static let chromiumLag: TimeInterval = 1.5
+    /// Vừa bấm chuột, phím mũi tên hay xoá dòng rồi gõ ngay (< 150 ms): không gọi Trợ năng trên luồng tap.
+    /// Tránh vừa làm khựng phím khi gõ nhanh, vừa đọc phải chữ cũ trước khi ứng dụng kịp dời con trỏ hay xoá xong.
+    static let minIdle: TimeInterval = 0.15
 
     /// Ứng dụng không trả lời kịp, hay ô vừa đóng. Phải bỏ cả lượt đọc: thiếu chữ sau con trỏ, hay nhầm trang web
     /// với ô thường, là sửa sai chữ.
     private struct NoAnswer: Error {}
 
-    /// Loại ô đang gõ. Thanh địa chỉ của Chromium là ô thường, đọc được ngay; của Firefox thì giống trang web.
-    enum Field { case native, chromium, webkit, gecko }
+    /// Loại ô đang gõ. Thanh địa chỉ của Chromium/Safari là `.nativeAutocomplete` (ô thường, đọc được ngay);
+    /// trang web của Chromium (dù bật hay tắt Trợ năng) là `.chromium` hoặc `.nativeOther` — không bao giờ có gợi ý
+    /// tự điền kiểu thanh địa chỉ; của Firefox là `.gecko`.
+    enum Field: Equatable {
+        case nativeAutocomplete
+        case nativeOther
+        case chromium
+        case webkit
+        case gecko(isTextField: Bool)
+
+        /// Ô thật sự có thể tự bôi đen phần gợi ý (thanh địa chỉ, ô tìm kiếm của trình duyệt, ô Excel).
+        var mayHaveAutocomplete: Bool {
+            self == .nativeAutocomplete || self == .gecko(isTextField: true)
+        }
+    }
 
     static func field(_ element: AXUIElement) -> Field? { try? classify(element) }
 
     /// Loại của ô đang nhận phím; nil khi không đọc được. Gọi được từ luồng của event tap.
-    static func focusedField() -> Field? { focusedElement().flatMap(field) }
+    static func focusedField() -> Field? { focusedElement(timeout: tapTimeout).flatMap(field) }
 
     private static func classify(_ element: AXUIElement) throws -> Field {
         var out: CFArray?
         // Ô nào cũng có tên thuộc tính; không có là ô vừa đóng.
         guard AXUIElementCopyAttributeNames(element, &out) == .success, let names = out as? [String], !names.isEmpty else { throw NoAnswer() }
-        guard names.contains("AXStartTextMarker") else { return .native }
-        if names.contains("ChromeAXNodeId") { return .chromium }
-        return names.contains("AXIntersectionWithSelectionRange") ? .webkit : .gecko
+        if names.contains("AXStartTextMarker") {
+            if names.contains("ChromeAXNodeId") { return .chromium }
+            if names.contains("AXIntersectionWithSelectionRange") { return .webkit }
+            let role = try attribute(element, kAXRoleAttribute) as? String
+            return .gecko(isTextField: isAutocompleteRole(role))
+        }
+        let role = try attribute(element, kAXRoleAttribute) as? String
+        return isAutocompleteRole(role) ? .nativeAutocomplete : .nativeOther
+    }
+
+    private static func isAutocompleteRole(_ role: String?) -> Bool {
+        guard let role else { return false }
+        return role == (kAXTextFieldRole as String) || role == (kAXComboBoxRole as String) || role == "AXSearchField"
     }
 
     /// Chữ trước con trỏ (tối đa `length` ký tự). nil khi đang bôi đen, con trỏ ở giữa một từ,
     /// hay ứng dụng không cho đọc. `idle`: số giây từ phím hay cú bấm chuột trước đó.
     static func textBeforeCaret(length: Int = 32, idle: TimeInterval) -> String? {
-        guard let element = focusedElement() else { return nil }
+        guard idle >= minIdle else { return nil }
+        guard let element = focusedElement(timeout: tapTimeout) else { return nil }
         return try? textBeforeCaret(element, length, idle)
     }
 
@@ -42,7 +70,8 @@ enum AXContext {
         if field == .chromium && idle < chromiumLag { return nil }
         guard let range = try selectedRange(element), range.length == 0, range.location > 0 else { return nil }
         let start = max(0, range.location - length)
-        let around = field == .native
+        let isNative = field == .nativeAutocomplete || field == .nativeOther
+        let around = isNative
             ? (before: try string(element, CFRange(location: start, length: range.location - start)),
                after: try string(element, CFRange(location: range.location, length: 1)))
             : try webText(element)
@@ -84,7 +113,7 @@ enum AXContext {
     /// Trang web của Chromium luôn là 0: ở đó đọc ra chỗ cũ (xem `chromiumLag`), mà ô có gợi ý tự điền thì hiếm.
     /// Gọi được từ luồng của event tap.
     static func selectionLength() -> Int? {
-        guard let element = focusedElement() else { return nil }
+        guard let element = focusedElement(timeout: tapTimeout) else { return nil }
         return try? classify(element) == .chromium ? 0 : selectedRange(element)?.length
     }
 
@@ -115,7 +144,7 @@ enum AXContext {
     /// nil khi chưa có quyền Trợ năng hay ứng dụng không cho đọc vị trí chữ.
     @MainActor
     static func caretRect() -> CGRect? {
-        guard Permissions.accessibility, let element = focusedElement() else { return nil }
+        guard Permissions.accessibility, let element = focusedElement(timeout: uiTimeout) else { return nil }
         guard let range = try? selectedRange(element) else { return nil }
         // Khung của ký tự ngay trước con trỏ (con trỏ ở đầu ô thì ký tự sau nó).
         let before = range.location > 0
@@ -130,7 +159,7 @@ enum AXContext {
     static func focusedWindowFrame() -> CGRect? {
         guard Permissions.accessibility else { return nil }
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, timeout)
+        AXUIElementSetMessagingTimeout(system, uiTimeout)
         var app: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &app) == .success,
               let app, CFGetTypeID(app) == AXUIElementGetTypeID() else { return nil }
@@ -149,7 +178,7 @@ enum AXContext {
         return appKit(CGRect(origin: origin, size: extent))
     }
 
-    private static func focusedElement() -> AXUIElement? {
+    private static func focusedElement(timeout: Float) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, timeout)
         var focused: CFTypeRef?
@@ -182,10 +211,12 @@ enum AXContext {
         var r = range
         guard let value = AXValueCreate(.cfRange, &r) else { return nil }
         if let s = try ask(element, kAXStringForRangeParameterizedAttribute, value) as? String { return s }
-        // Ứng dụng không hỗ trợ đọc theo khoảng: đọc cả giá trị rồi cắt (chỉ với ô ngắn).
+        // Ứng dụng không hỗ trợ đọc theo khoảng: chỉ đọc cả giá trị khi ô ngắn, hỏi độ dài trước
+        // để không chép hàng megabyte lịch sử Terminal hay tài liệu dài qua IPC.
+        if let count = try attribute(element, kAXNumberOfCharactersAttribute) as? Int, count > 50_000 { return nil }
         guard let text = try attribute(element, kAXValueAttribute) as? String else { return nil }
         let utf16 = Array(text.utf16)
-        guard utf16.count < 200_000, range.location >= 0, range.location + range.length <= utf16.count else { return nil }
+        guard utf16.count <= 50_000, range.location >= 0, range.location + range.length <= utf16.count else { return nil }
         return String(utf16CodeUnits: Array(utf16[range.location..<range.location + range.length]), count: range.length)
     }
 }

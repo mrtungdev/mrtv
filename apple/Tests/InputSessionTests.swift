@@ -247,6 +247,26 @@ final class InputSessionTests: XCTestCase {
         XCTAssertEqual(TextTool.numberWords.run("1500"), "một nghìn năm trăm")
         XCTAssertFalse(TypingEngine.coreVersion.isEmpty)
     }
+
+    func testFunctionKeysAreNavigation() {
+        // F1 (U+F704), Numpad Clear (71), control chars không được coi là dấu câu ranh giới từ.
+        XCTAssertEqual(InputKey(code: 122, modified: false, typed: "\u{F704}"), .navigation)
+        XCTAssertEqual(InputKey(code: 71, modified: false, typed: "\u{1B}"), .navigation)
+        XCTAssertEqual(InputKey(code: 0, modified: false, typed: "\u{01}"), .navigation)
+        let session = InputSession()
+        session.engine.setMacros(tsv: "ksao\tKhông sao")
+        let client = FakeClient()
+        _ = type("ksao", path: .direct, client: client, session: session)
+        XCTAssertFalse(session.handle(InputKey(code: 122, modified: false, typed: "\u{F704}"), client: client))
+        XCTAssertEqual(client.visible, "ksao")
+    }
+
+    func testDirectCaretTracksEmojiUTF16() {
+        // Emoji chiếm 2 đơn vị UTF-16: gõ tiếp sau emoji không bị nhầm là con trỏ nhảy chỗ khác.
+        let client = FakeClient()
+        let session = InputSession()
+        XCTAssertEqual(type("tieesng😀vieetj", path: .direct, client: client, session: session), "tiếng😀việt")
+    }
 }
 
 final class SelectionTraceTests: XCTestCase {

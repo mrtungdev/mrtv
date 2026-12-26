@@ -19,6 +19,9 @@ pub(crate) struct Word {
     /// Ngay trước phím lặp, chữ vẫn còn là tiếng Việt. Không thì phím lặp chỉ là chữ thường và
     /// từ giữ phím thô: "progress" không thành "proges".
     pub escape_ok: bool,
+    /// Dấu móc trên chữ `o` được tự thêm khi gõ `uw` rồi `o` ("dduwocj" → "được"): nếu người dùng
+    /// vẫn gõ thêm `w` theo thói quen ("dduwowcj", "uwow") thì giữ nguyên `ươ`, chỉ lần `w` kế nữa mới huỷ.
+    auto_horn_o: bool,
     last: Last,
 }
 
@@ -43,6 +46,7 @@ impl Word {
         self.tone = Tone::None;
         self.escaped = false;
         self.escape_ok = false;
+        self.auto_horn_o = false;
         self.last = Last::None;
     }
 
@@ -79,6 +83,7 @@ impl Word {
     }
 
     fn circumflex(&mut self, i: usize, key: char) {
+        self.auto_horn_o = false;
         match self.letters[i].mark {
             Mark::Circumflex => {
                 self.letters[i].mark = Mark::None;
@@ -93,6 +98,7 @@ impl Word {
     }
 
     fn toggle(&mut self, i: usize, mark: Mark, key: char) {
+        self.auto_horn_o = false;
         if self.letters[i].mark == mark {
             self.letters[i].mark = Mark::None;
             self.escape_with(key);
@@ -119,12 +125,19 @@ impl Word {
         false
     }
 
-    /// ă / ơ / ư / ươ gõ muộn bằng w.
-    fn late_hook(&mut self, s: usize, e: usize) -> bool {
+    /// ă / ơ / ư / ươ gõ muộn bằng w (kể cả bấm lặp w để huỷ dấu: "duongww" → "duongw").
+    fn late_hook(&mut self, s: usize, e: usize, key: char) -> bool {
         if let Some(i) = self.find_uo(s, e) {
-            if self.letters[i].mark != Mark::Horn || self.letters[i + 1].mark != Mark::Horn {
-                return self.try_mark(&[i, i + 1], Mark::Horn);
+            if self.letters[i].mark == Mark::Horn && self.letters[i + 1].mark == Mark::Horn {
+                if self.auto_horn_o {
+                    self.auto_horn_o = false;
+                    self.last = Last::None;
+                    return true;
+                }
+                self.horn_pair(i, key);
+                return true;
             }
+            return self.try_mark(&[i, i + 1], Mark::Horn);
         }
         for (base, mark) in [(b'a', Mark::Breve), (b'o', Mark::Horn), (b'u', Mark::Horn)] {
             if let Some(i) = (s..e)
@@ -136,10 +149,20 @@ impl Word {
                 }
             }
         }
+        for (base, mark) in [(b'a', Mark::Breve), (b'o', Mark::Horn), (b'u', Mark::Horn)] {
+            if let Some(i) = (s..e)
+                .rev()
+                .find(|&i| self.letters[i].base == base && self.letters[i].mark == mark)
+            {
+                self.toggle(i, mark, key);
+                return true;
+            }
+        }
         false
     }
 
     fn horn_pair(&mut self, i: usize, key: char) {
+        self.auto_horn_o = false;
         if self.letters[i].mark == Mark::Horn && self.letters[i + 1].mark == Mark::Horn {
             self.letters[i].mark = Mark::None;
             self.letters[i + 1].mark = Mark::None;
@@ -167,6 +190,11 @@ impl Word {
             if let Some(i) = self.find_uo(s, e) {
                 let both =
                     self.letters[i].mark == Mark::Horn && self.letters[i + 1].mark == Mark::Horn;
+                if both && self.auto_horn_o {
+                    self.auto_horn_o = false;
+                    self.last = Last::None;
+                    return true;
+                }
                 if both || self.try_mark(&[i, i + 1], Mark::Horn) {
                     if both {
                         self.horn_pair(i, key);
@@ -258,16 +286,35 @@ impl Word {
                 self.tone = Tone::None;
                 self.last = Last::None;
             }
+            // Gõ `uw` rồi `o`: trong tiếng Việt không có vần "ưo", luôn là "ươ" ("dduwocj" → "được", "truwong" → "trương").
+            // Không áp dụng sau `w` đứng riêng để "won" không thành "ươn".
+            'o' if has_vowel
+                && !has_coda
+                && self.last != Last::StandaloneHorn
+                && self.letters[e - 1].base == b'u'
+                && self.letters[e - 1].mark == Mark::Horn =>
+            {
+                self.letters
+                    .push(Letter::new(b'o', Mark::Horn, key.is_ascii_uppercase()));
+                self.auto_horn_o = true;
+                self.last = Last::None;
+            }
             // Gấp đôi nguyên âm cuối của vần: aa → â, ee → ê, oo → ô ("ngoeo" vẫn giữ 3 nguyên âm).
             'a' | 'e' | 'o' if has_vowel && !has_coda && self.letters[e - 1].base == k as u8 => {
                 self.circumflex(e - 1, key)
             }
-            // Gõ dấu mũ muộn: "vietje" → "việt", "tiengse" → "tiếng", "toio" → "tôi".
+            // Gõ dấu mũ muộn: "vietje" → "việt", "tiengse" → "tiếng", "toio" → "tôi"; bấm lặp thì huỷ dấu ("toioo" → "toio").
             'a' | 'e' | 'o' if self.free && has_vowel => {
                 let target = (s..e).rev().find(|&i| {
                     self.letters[i].base == k as u8 && self.letters[i].mark == Mark::None
                 });
-                if !target.is_some_and(|i| self.try_mark(&[i], Mark::Circumflex)) {
+                if target.is_some_and(|i| self.try_mark(&[i], Mark::Circumflex)) {
+                    self.auto_horn_o = false;
+                } else if let Some(i) = (s..e).rev().find(|&i| {
+                    self.letters[i].base == k as u8 && self.letters[i].mark == Mark::Circumflex
+                }) {
+                    self.circumflex(i, key);
+                } else {
                     self.push(key);
                 }
             }
@@ -285,7 +332,7 @@ impl Word {
                     return;
                 }
                 // Gõ dấu móc muộn: "duongw" → "dương", "vangw" → "văng".
-                if self.free && has_vowel && has_coda && self.late_hook(s, e) {
+                if self.free && has_vowel && has_coda && self.late_hook(s, e, key) {
                     return;
                 }
                 if w_standalone && !has_coda {

@@ -2,6 +2,12 @@ import Foundation
 import notify
 import os
 
+/// Dấu gắn vào mọi phím tổng hợp do MrTV.app phát, để cả event tap lẫn bộ gõ chuẩn (MrTVInput)
+/// nhận ra và không xử lý lại.
+enum TapMarker {
+    static let value: Int64 = 0x4D52_5456 // "MRTV"
+}
+
 /// Nhật ký của Mr TV. Không bao giờ ghi chữ người dùng gõ.
 enum Log {
     static let input = Logger(subsystem: "dev.mrtung.mrtv", category: "input")
@@ -43,6 +49,8 @@ struct AppProfile: Codable, Equatable {
     /// Ô có gợi ý tự điền (thanh địa chỉ trình duyệt, ô Excel): gõ một ký tự giả trước khi xoá,
     /// để phím xoá không ăn mất phần gợi ý đang bôi đen.
     var fixAutocomplete: Bool?
+    /// Gửi từng ký tự riêng thay vì gom cả đoạn trong một sự kiện (dành cho Safari Google Docs, Adobe).
+    var charByChar: Bool?
 }
 
 /// Lưu trữ dùng chung giữa MrTV.app và bộ gõ MrTVInput (cùng người dùng, không sandbox).
@@ -109,7 +117,9 @@ enum SharedStore {
     /// Khi chưa có quyền Trợ năng, bộ gõ tự lùi về chữ đang soạn để vẫn gõ được.
     static func profile(for bundleID: String?) -> AppProfile {
         let id = bundleID ?? ""
-        var p = bundledProfiles[id] ?? AppProfile(bundleID: id, name: id, path: .tap, delayMs: 1)
+        let defaultDelay = id.hasPrefix("com.jetbrains.") ? 12 : 8
+        var p = bundledProfiles[id] ?? AppProfile(bundleID: id, name: id, path: .tap, delayMs: defaultDelay,
+                                                  charByChar: id.hasPrefix("com.adobe.") ? true : nil)
         if let raw = (defaults.dictionary(forKey: Key.overrides) as? [String: String])?[id],
            let path = TypingPath(rawValue: raw) {
             p.path = path
@@ -200,6 +210,14 @@ enum SharedStore {
     static func reportClient(_ bundleID: String?) {
         guard let bundleID else { return }
         defaults.set(bundleID, forKey: Key.activeClient)
+        DarwinNotice.clientChanged.post()
+    }
+
+    /// Bộ gõ vừa rời ô nhập chữ (đóng Spotlight, Raycast…). Chỉ xoá nếu `activeClient` vẫn là chính nó,
+    /// để không đè lên ứng dụng mới vừa kích hoạt; MrTV.app sẽ lùi về ứng dụng đứng trước.
+    static func clearClient(_ bundleID: String?) {
+        guard let bundleID, defaults.string(forKey: Key.activeClient) == bundleID else { return }
+        defaults.removeObject(forKey: Key.activeClient)
         DarwinNotice.clientChanged.post()
     }
 

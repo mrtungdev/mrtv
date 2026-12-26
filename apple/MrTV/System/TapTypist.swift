@@ -6,11 +6,16 @@ import CoreGraphics
 /// (Chromium, Electron, JetBrains, Terminal). Chạy trên một luồng riêng có run loop riêng,
 /// để việc giao diện trên luồng chính không làm chậm phím.
 ///
+/// Chặn phím thật ở tầng HID (`.cghidEventTap`) và phát phím tổng hợp xuống tầng phiên
+/// (`.cgSessionEventTap`): trong lúc nghỉ nhịp giữa phím xoá và chữ mới, phím tổng hợp đi thẳng
+/// tới ứng dụng ngay lập tức, còn các phím thật người dùng gõ nối sau được giữ đúng thứ tự ở tầng HID
+/// nên không bao giờ chen lên trước hay dồn cục cùng phím xoá.
+///
 /// Mọi phím tổng hợp đều phát từ đây (một bộ quyền Trợ năng duy nhất) và mang dấu `marker`
 /// để không bị xử lý lần nữa.
 final class TapTypist: @unchecked Sendable {
     static let shared = TapTypist()
-    static let marker: Int64 = 0x4D52_5456 // "MRTV"
+    static let marker: Int64 = TapMarker.value
 
     private struct State {
         var path: TypingPath = .composing
@@ -20,6 +25,7 @@ final class TapTypist: @unchecked Sendable {
         var sourceSelected = true
         var delay: useconds_t = 0
         var fixAutocomplete = false
+        var charByChar = false
         /// Ứng dụng đang nhận phím: do bộ gõ báo, hoặc ứng dụng đứng trước.
         var client: String?
         var version = 0
@@ -30,19 +36,29 @@ final class TapTypist: @unchecked Sendable {
         var published: Bool?
     }
 
+    /// Phân biệt "chưa hỏi" với "đã hỏi nhưng không đọc được", tránh hỏi Trợ năng lại trên từng phím dấu.
+    private enum CachedField {
+        case unchecked
+        case known(AXContext.Field?)
+    }
+
     private let state = Locked(State())
-    private var thread: Thread?
+    private let threadLock = Locked<Thread?>(nil)
+    private let runLoopLock = Locked<CFRunLoop?>(nil)
+    private let tapLock = Locked<CFMachPort?>(nil)
     // Chỉ dùng trên luồng của tap:
     private var tap: CFMachPort?
-    private var runLoop: CFRunLoop?
+    /// true khi chặn ở `.cghidEventTap` (phát phím tổng hợp xuống `.cgSessionEventTap` để chạy ngay trong lúc nghỉ nhịp).
+    /// false khi phải lùi về `.cgSessionEventTap` (phát bằng `tapPostEvent(proxy)` để khỏi lặp lại vào chính tap).
+    private var isHIDTap = false
     private var engine: TypingEngine?
     private var appliedVersion = -1
     private var appliedSettings: EngineSettings?
     /// Con trỏ có thể đã đổi chỗ (bấm chuột, phím mũi tên, đổi ứng dụng): phím chữ tới sẽ đọc từ
     /// trước con trỏ để sửa hay gõ nối tiếp. Chỉ dùng trên luồng của tap.
     private var needsContext = true
-    /// Loại của ô đang gõ; nil là chưa hỏi từ lần con trỏ đổi chỗ gần nhất. Chỉ dùng trên luồng của tap.
-    private var field: AXContext.Field?
+    /// Loại của ô đang gõ; `.unchecked` là chưa hỏi từ lần con trỏ đổi chỗ gần nhất. Chỉ dùng trên luồng của tap.
+    private var field: CachedField = .unchecked
     /// Lúc có phím hay cú bấm chuột gần nhất.
     private var lastInput: TimeInterval = 0
     private var source: CGEventSource?
@@ -56,7 +72,7 @@ final class TapTypist: @unchecked Sendable {
 
     private var observing = false
 
-    var isRunning: Bool { thread != nil }
+    var isRunning: Bool { threadLock.current != nil }
 
     /// Ứng dụng có ô đang nhận phím: ứng dụng đứng trước, hoặc ô mà bộ gõ báo (Spotlight và các bảng
     /// nổi nhận phím trong khi ứng dụng khác vẫn đứng trước).
@@ -67,7 +83,7 @@ final class TapTypist: @unchecked Sendable {
 
     @MainActor
     func start() {
-        guard thread == nil else { return }
+        guard threadLock.current == nil else { return }
         guard Permissions.accessibility else {
             publish(active: false)
             return
@@ -77,10 +93,10 @@ final class TapTypist: @unchecked Sendable {
             DarwinNotice.settingsChanged.observe {
                 TapTypist.shared.state.withLock { $0.version += 1 }
                 // Cách gõ của ứng dụng đang dùng có thể vừa đổi (menu, Cài đặt): đọc lại hồ sơ ngay như bộ gõ.
-                Task { @MainActor in TapTypist.shared.profileChanged() }
+                MainActor.assumeIsolated { TapTypist.shared.profileChanged() }
             }
             DarwinNotice.modeChanged.observe {
-                Task { @MainActor in TapTypist.shared.frontAppChanged(bundleID: TapTypist.shared.state.current.client) }
+                MainActor.assumeIsolated { TapTypist.shared.frontAppChanged(bundleID: TapTypist.shared.state.current.client) }
             }
             DistributedNotificationCenter.default().addObserver(
                 forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
@@ -89,18 +105,30 @@ final class TapTypist: @unchecked Sendable {
             }
         }
         inputSourceChanged()
-        let t = Thread { [weak self] in self?.runTap() }
-        t.name = "dev.mrtung.mrtv.tap"
-        t.qualityOfService = .userInteractive
-        thread = t
-        t.start()
+        let started = threadLock.withLock { cur -> Thread? in
+            guard cur == nil else { return nil }
+            let t = Thread { [weak self] in self?.runTap() }
+            t.name = "dev.mrtung.mrtv.tap"
+            t.qualityOfService = .userInteractive
+            cur = t
+            return t
+        }
+        started?.start()
     }
 
     @MainActor
     func stop() {
-        if let rl = runLoop { CFRunLoopStop(rl) }
-        thread = nil
+        if let rl = runLoopLock.current { CFRunLoopStop(rl) }
+        threadLock.withLock { $0 = nil }
         publish(active: false)
+    }
+
+    /// Phòng trường hợp macOS tắt âm thầm event tap mà không gửi thông báo về callback.
+    func ensureEnabled() {
+        guard let port = tapLock.current, !CGEvent.tapIsEnabled(tap: port) else { return }
+        Log.app.warning("Watchdog phát hiện event tap đường B bị tắt, đang bật lại")
+        state.withLock { $0.needsReset = true }
+        CGEvent.tapEnable(tap: port, enable: true)
     }
 
     @MainActor
@@ -118,11 +146,11 @@ final class TapTypist: @unchecked Sendable {
     }
 
     @MainActor
-    func inputSourceChanged() {
-        let selected = InputSourceInstaller.isSelected
+    func inputSourceChanged(selected: Bool? = nil) {
+        let isSelected = selected ?? InputSourceInstaller.isSelected
         state.withLock {
-            if $0.sourceSelected != selected { $0.needsReset = true }
-            $0.sourceSelected = selected
+            if $0.sourceSelected != isSelected { $0.needsReset = true }
+            $0.sourceSelected = isSelected
         }
     }
 
@@ -139,6 +167,7 @@ final class TapTypist: @unchecked Sendable {
         s.path = profile.path
         s.delay = useconds_t((profile.delayMs ?? 0) * 1000)
         s.fixAutocomplete = profile.fixAutocomplete ?? false
+        s.charByChar = profile.charByChar ?? false
     }
 
     func setQuickBarOpen(_ open: Bool, list: Bool = false) {
@@ -165,37 +194,57 @@ final class TapTypist: @unchecked Sendable {
     private func runTap() {
         source = CGEventSource(stateID: .privateState)
         source?.userData = Self.marker
-        engine = TypingEngine(SharedStore.engine)
+        let settings = SharedStore.engine
+        let newEngine = TypingEngine(settings)
+        newEngine.loadWordLists(macros: SharedStore.loadMacros(), exceptions: SharedStore.exceptions,
+                                englishOff: SharedStore.englishOff)
+        engine = newEngine
+        appliedSettings = settings
+        appliedVersion = state.current.version
         cover = Cover()
         coverFlag = SharedFlag(Cover.flagName)
         // Cả lúc thả chuột: kéo bôi đen một lúc rồi gõ ngay thì Chromium vẫn còn báo chỗ con trỏ cũ (xem `idle`).
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.leftMouseDown.rawValue)
             | (1 << CGEventType.leftMouseUp.rawValue) | (1 << CGEventType.rightMouseDown.rawValue)
         let me = Unmanaged.passUnretained(self).toOpaque()
-        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                           eventsOfInterest: CGEventMask(mask), callback: { proxy, type, event, ctx in
+        let callback: CGEventTapCallBack = { proxy, type, event, ctx in
             let typist = Unmanaged<TapTypist>.fromOpaque(ctx!).takeUnretainedValue()
             return typist.handle(type, event, proxy)
-        }, userInfo: me) else {
+        }
+        // Ưu tiên tầng HID (`.cghidEventTap`): phím tổng hợp phát thẳng xuống `.cgSessionEventTap` trong lúc
+        // nghỉ nhịp, không bị WindowServer dồn cục chờ callback kết thúc.
+        var port = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                     eventsOfInterest: CGEventMask(mask), callback: callback, userInfo: me)
+        isHIDTap = port != nil
+        if port == nil {
+            port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                     eventsOfInterest: CGEventMask(mask), callback: callback, userInfo: me)
+        }
+        guard let port else {
             Log.app.error("Không tạo được event tap cho đường B (thiếu quyền Trợ năng?)")
             publish(active: false)
-            DispatchQueue.main.async { TapTypist.shared.thread = nil }
+            let ended = Thread.current
+            threadLock.withLock { if $0 === ended { $0 = nil } }
             return
         }
         tap = port
-        runLoop = CFRunLoopGetCurrent()
-        CFRunLoopAddSource(runLoop, CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
+        tapLock.withLock { $0 = port }
+        let rl = CFRunLoopGetCurrent()
+        runLoopLock.withLock { $0 = rl }
+        CFRunLoopAddSource(rl, CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
+        Log.app.info("Đường B đã chạy (tầng \(self.isHIDTap ? "HID" : "Session"))")
         publish(active: true)
         CFRunLoopRun()
         // Gỡ hẳn tap: còn để đó mà không ai trả lời thì mọi phím của máy bị treo.
         CFMachPortInvalidate(port)
+        tap = nil
+        tapLock.withLock { $0 = nil }
+        runLoopLock.withLock { $0 = nil }
         publish(active: false)
         // Tap tự chết (không phải do `stop`): để lần kiểm tra sau bật lại.
         let ended = Thread.current
-        DispatchQueue.main.async {
-            if TapTypist.shared.thread === ended { TapTypist.shared.thread = nil }
-        }
+        threadLock.withLock { if $0 === ended { $0 = nil } }
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent, _ proxy: CGEventTapProxy) -> Unmanaged<CGEvent>? {
@@ -204,6 +253,7 @@ final class TapTypist: @unchecked Sendable {
         let now = ProcessInfo.processInfo.systemUptime
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // Lúc bị tắt có thể đã lỡ vài phím: từ đang nhớ không còn khớp với chữ trên màn hình.
+            Log.app.warning("Event tap đường B bị tắt (type=\(type.rawValue)), đang bật lại")
             forget(engine)
             lastInput = now
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
@@ -246,9 +296,8 @@ final class TapTypist: @unchecked Sendable {
             forget(engine)
             return pass
         }
-        if st.needsReset {
+        if state.withLock({ let reset = $0.needsReset; $0.needsReset = false; return reset }) {
             forget(engine)
-            state.withLock { $0.needsReset = false }
         }
         if appliedVersion != st.version {
             // Chỉ nạp lại kiểu gõ khi nó đổi (nạp lại làm lõi bỏ từ đang gõ); rồi đọc lại chữ trước con trỏ.
@@ -276,13 +325,12 @@ final class TapTypist: @unchecked Sendable {
         }
         switch keyCode {
         case 51:
-            // Ô có gợi ý tự điền (thanh địa chỉ, Excel): đang bôi đen phần gợi ý thì phím xoá chỉ xoá phần đó,
-            // chữ đã gõ vẫn nguyên ("hoa|ngdan" ⌫ còn "hoa"), lõi giữ nguyên từ.
-            switch st.fixAutocomplete ? AXContext.selectionLength() : 0 {
-            case 0?: _ = engine.backspace()
-            case .some: break
-            case nil: forget(engine)
+            // Chỉ kiểm tra bôi đen gợi ý tự điền ở ô thật sự có gợi ý (thanh địa chỉ, ô Excel); trong trang web
+            // và các ứng dụng khác thì xoá thẳng trong lõi, không gọi Trợ năng trên từng phím xoá.
+            if st.fixAutocomplete && mayCheckSelectionOnBackspace(client: st.client) {
+                if (AXContext.selectionLength() ?? 0) > 0 { return pass }
             }
+            _ = engine.backspace()
             return pass
         case 53:
             // esc: trả lại phím gốc của từ đang gõ, hoặc lấy lại chữ tắt vừa bung.
@@ -291,18 +339,18 @@ final class TapTypist: @unchecked Sendable {
                 forget(engine)
                 return pass
             }
-            // Trang web của Chromium không biết được là có gợi ý hay không (xem `mayShowCompletion`): esc xoá cả câu gõ tắt,
-            // xoá dư một chữ ở ô đã đầy là mất chữ người dùng.
             post(backspaces: edit.deleteKeys, text: edit.text, delay: st.delay,
-                 fixAutocomplete: st.fixAutocomplete && currentField() != .chromium, proxy)
+                 fixAutocomplete: st.fixAutocomplete && mayShowCompletion(client: st.client),
+                 charByChar: st.charByChar, idle: idle, proxy)
+            lastInput = ProcessInfo.processInfo.systemUptime
             return nil
-        case 115, 116, 117, 119, 121, 123, 124, 125, 126:
+        case 71, 114, 115, 116, 117, 119, 121, 123, 124, 125, 126:
             forget(engine)
             return pass
         default:
             break
         }
-        guard length == 1, let scalar = Unicode.Scalar(chars[0]) else {
+        guard length == 1, let scalar = Unicode.Scalar(chars[0]), !Self.isNonTextScalar(scalar) else {
             forget(engine)
             return pass
         }
@@ -313,63 +361,120 @@ final class TapTypist: @unchecked Sendable {
             }
         }
         let edit = engine.key(scalar)
-        post(backspaces: edit.deleteKeys, text: edit.text, delay: st.delay, fixAutocomplete: st.fixAutocomplete, proxy)
+        if edit.deleteKeys > 0 || !edit.text.isEmpty {
+            post(backspaces: edit.deleteKeys, text: edit.text, delay: st.delay,
+                 fixAutocomplete: st.fixAutocomplete && mayShowCompletion(client: st.client),
+                 charByChar: st.charByChar, idle: idle, proxy)
+            lastInput = ProcessInfo.processInfo.systemUptime
+        }
+        let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - now) * 1000)
+        if elapsedMs > 80 {
+            Log.app.warning("Đường B xử lý chậm (\(elapsedMs) ms, bs=\(edit.deleteKeys), len=\(edit.text.count), app=\(st.client ?? "nil"))")
+        }
         // Phím không bị nuốt (dấu cách, dấu câu) đi tiếp ngay sau phần vừa sửa.
         return edit.consumed ? nil : pass
+    }
+
+    /// Phím chức năng (F1–F20) và ký tự điều khiển không phải chữ hay dấu câu: đừng coi là ranh giới từ
+    /// (sẽ bung gõ tắt hoặc nhét ký tự rác vào lịch sử).
+    private static func isNonTextScalar(_ s: Unicode.Scalar) -> Bool {
+        s.value < 0x20 || s.value == 0x7F || (0xF700...0xF8FF).contains(s.value)
     }
 
     /// Bỏ từ đang gõ; phím chữ tới sẽ đọc lại chữ trước con trỏ.
     private func forget(_ engine: TypingEngine) {
         engine.reset()
         needsContext = true
-        field = nil
+        field = .unchecked
     }
 
-    /// Ô đang gõ có thể đang bôi đen phần gợi ý tự điền. Trang web trong Safari đọc được chắc chắn nên không có là không:
-    /// ký tự giả làm mất chữ ở ô đã đầy (`maxlength`). Ở nơi khác gợi ý có thể vừa hiện ra, cứ coi là có.
-    private func mayShowCompletion() -> Bool {
-        currentField() != .webkit || (AXContext.selectionLength() ?? 0) > 0
+    /// Chỉ dùng mẹo `U+202F` ở ô thật sự có gợi ý tự điền (thanh địa chỉ của trình duyệt, ô Excel),
+    /// tuyệt đối không gửi vào trang web (nơi `U+202F` dễ bị bộ soạn thảo từ chối làm mất chữ hoặc kích hoạt dấu cách).
+    private func mayShowCompletion(client: String?) -> Bool {
+        switch currentField() {
+        case .nativeAutocomplete:
+            return true
+        case .gecko(isTextField: true):
+            return (AXContext.selectionLength() ?? 0) > 0
+        case .nativeOther:
+            return client == "com.microsoft.Excel"
+        case .chromium, .webkit, .gecko(isTextField: false), nil:
+            return false
+        }
+    }
+
+    private func mayCheckSelectionOnBackspace(client: String?) -> Bool {
+        switch currentField() {
+        case .nativeAutocomplete, .gecko(isTextField: true):
+            return true
+        case .nativeOther:
+            return client == "com.microsoft.Excel"
+        case .chromium, .webkit, .gecko(isTextField: false), nil:
+            return false
+        }
     }
 
     private func currentField() -> AXContext.Field? {
-        if field == nil { field = AXContext.focusedField() }
-        return field
+        switch field {
+        case .known(let f):
+            return f
+        case .unchecked:
+            let f = AXContext.focusedField()
+            field = .known(f)
+            return f
+        }
     }
 
-    /// Xoá rồi gõ lại. Chỉ chờ một lần giữa loạt phím xoá và chữ mới (ứng dụng nào cần), không chờ
-    /// sau từng phím xoá: chờ từng phím làm chữ hiện chậm thấy rõ khi sửa dấu ở từ dài.
-    private func post(backspaces: Int, text: String, delay: useconds_t, fixAutocomplete: Bool, _ proxy: CGEventTapProxy) {
-        var backspaces = backspaces
-        if fixAutocomplete && backspaces > 0 && mayShowCompletion() {
+    /// Xoá rồi gõ lại với nhịp nghỉ đã tính sẵn theo ứng dụng và tổng thời gian giới hạn để không bị macOS tắt tap.
+    private func post(backspaces: Int, text: String, delay: useconds_t, fixAutocomplete: Bool,
+                      charByChar: Bool, idle: TimeInterval, _ proxy: CGEventTapProxy) {
+        let chunks = charByChar ? SyntheticText.keys(text) : SyntheticText.chunks(text)
+        let prefix = fixAutocomplete && backspaces > 0
+        let totalBackspaces = backspaces + (prefix ? 1 : 0)
+        let pacing = SyntheticPacing.plan(delay: delay, backspaces: totalBackspaces,
+                                          chunkCount: chunks.count, hasPrefix: prefix, idle: idle)
+
+        if pacing.preBackspace > 0 { pause(pacing.preBackspace) }
+        if prefix {
             // Thanh địa chỉ đang bôi đen phần gợi ý ("vie|tnamnet.vn"): phím xoá đầu tiên chỉ xoá phần gợi ý.
             // Gõ một ký tự giả để thay phần đó, rồi xoá thêm một lần.
-            postText("\u{202F}", delay: 0, proxy)
-            backspaces += 1
+            postKey(0, [0x202F], proxy)
+            pause(pacing.backspaceStep)
         }
-        for _ in 0..<backspaces { postKey(51, nil, proxy) }
-        if backspaces > 0 && delay > 0 { usleep(delay) }
-        postText(text, delay: delay, proxy)
+        for i in 0..<totalBackspaces {
+            if i > 0 { pause(pacing.backspaceStep) }
+            postKey(51, nil, proxy)
+        }
+        if totalBackspaces > 0 { pause(pacing.afterBackspaces) }
+        for (i, chunk) in chunks.enumerated() {
+            if i > 0 { pause(pacing.chunkStep) }
+            postKey(0, chunk, proxy)
+        }
+        pause(pacing.afterText)
     }
 
-    private func postText(_ text: String, delay: useconds_t, _ proxy: CGEventTapProxy) {
-        // Câu gõ tắt dài: cứ 20 ký tự nghỉ một nhịp cho ứng dụng kịp nhận, cả câu nghỉ tối đa 100 ms: giữ phím lâu quá
-        // một giây là macOS tắt tap.
-        let pause = min(max(delay, 1000), 100_000 / useconds_t(text.count / 20 + 1))
-        for (i, key) in SyntheticText.keys(text).enumerated() {
-            if i > 0 && i % 20 == 0 { usleep(pause) }
-            postKey(0, key, proxy)
-        }
+    /// Nghỉ đủ `us` micro giây, không bị tín hiệu hệ thống (`EINTR`) cắt sớm như `usleep`.
+    private func pause(_ us: useconds_t) {
+        guard us > 0 else { return }
+        var req = timespec(tv_sec: Int(us) / 1_000_000, tv_nsec: (Int(us) % 1_000_000) * 1_000)
+        var rem = timespec()
+        while nanosleep(&req, &rem) == -1 && errno == EINTR { req = rem }
     }
 
-    /// Phát ngay tại chỗ của tap, trước mọi phím người dùng đang chờ sau nó. `CGEventPost` thì bắt phím tổng hợp
-    /// quay lại xếp hàng ở chính tap này: gõ nhanh là dấu cách chen vào trước ("tiê ếng") và `delay` không có tác dụng.
+    /// Khi chặn ở tầng HID (`.cghidEventTap`), phát thẳng xuống tầng phiên (`.cgSessionEventTap`) để sự kiện
+    /// đi tới ứng dụng ngay trong lúc nghỉ nhịp thay vì bị dồn cục chờ callback trả về; chỉ dùng `tapPostEvent`
+    /// khi buộc phải chạy ở tầng phiên.
     private func postKey(_ code: CGKeyCode, _ text: [UInt16]?, _ proxy: CGEventTapProxy) {
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
-            e.flags = []
+            e.flags = [.maskNonCoalesced]
             if let text { e.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text) }
             e.setIntegerValueField(.eventSourceUserData, value: Self.marker)
-            e.tapPostEvent(proxy)
+            if isHIDTap {
+                e.post(tap: .cgSessionEventTap)
+            } else {
+                e.tapPostEvent(proxy)
+            }
         }
     }
 }

@@ -29,9 +29,9 @@ final class InputMethodState {
         reload()
         // Bộ gõ lần trước văng giữa một từ thì cờ còn bật: gõ đè sẽ nhường cả từ kế cho bộ gõ mới, mà nó không hay biết.
         coverFlag.set(false)
-        DarwinNotice.settingsChanged.observe { Task { @MainActor in InputMethodState.shared.reload() } }
-        DarwinNotice.modeChanged.observe { Task { @MainActor in InputMethodState.shared.active?.refreshContext() } }
-        DarwinNotice.toggleMode.observe { Task { @MainActor in InputMethodState.shared.active?.toggleMode() } }
+        DarwinNotice.settingsChanged.observe { MainActor.assumeIsolated { InputMethodState.shared.reload() } }
+        DarwinNotice.modeChanged.observe { MainActor.assumeIsolated { InputMethodState.shared.active?.refreshContext() } }
+        DarwinNotice.toggleMode.observe { MainActor.assumeIsolated { InputMethodState.shared.active?.toggleMode() } }
         // MrTV.app văng hay bị tắt thì không kịp báo tapActive = false. Tự nhận ra để bộ gõ gõ lại bằng
         // chữ đang soạn, thay vì để phím đi thẳng mà không còn ai gõ.
         NSWorkspace.shared.notificationCenter.addObserver(

@@ -66,10 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         TapTypist.shared.start()
-        DarwinNotice.modeChanged.observe { Task { @MainActor in AppDelegate.current?.modeChanged() } }
+        DarwinNotice.modeChanged.observe {
+            MainActor.assumeIsolated { AppDelegate.current?.modeChanged() }
+        }
         DarwinNotice.clientChanged.observe {
-            Task { @MainActor in
-                TapTypist.shared.frontAppChanged(bundleID: SharedStore.activeClient)
+            MainActor.assumeIsolated {
+                let id = SharedStore.activeClient ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                TapTypist.shared.frontAppChanged(bundleID: id)
                 AppDelegate.current?.status?.refresh()
             }
         }
@@ -87,13 +90,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watchdog = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
             MainActor.assumeIsolated {
                 guard let me = AppDelegate.current else { return }
-                if !me.hotkeys.isRunning { me.hotkeys.start() }
-                if !TapTypist.shared.isRunning { TapTypist.shared.start() }
+                let trusted = Permissions.accessibility
+                if !me.hotkeys.isRunning { me.hotkeys.start() } else { me.hotkeys.ensureEnabled() }
+                if !TapTypist.shared.isRunning && trusted { TapTypist.shared.start() }
                 // Quyền vừa bị thu lại: tắt tap để bộ gõ gõ thay bằng chữ gạch chân.
-                if TapTypist.shared.isRunning && !Permissions.accessibility { TapTypist.shared.stop() }
+                if TapTypist.shared.isRunning && !trusted { TapTypist.shared.stop() }
+                if TapTypist.shared.isRunning && trusted { TapTypist.shared.ensureEnabled() }
                 // Phòng khi lỡ thông báo đổi nguồn nhập: tap không được kẹt ở trạng thái để phím đi nguyên.
-                TapTypist.shared.inputSourceChanged()
-                me.status?.refresh()
+                let selected = InputSourceInstaller.isSelected
+                TapTypist.shared.inputSourceChanged(selected: selected)
+                me.status?.refresh(sourceSelected: selected)
             }
         }
     }
@@ -107,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        hotkeys.stop()
         TapTypist.shared.stop()
     }
 

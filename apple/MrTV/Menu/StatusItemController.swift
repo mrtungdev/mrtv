@@ -8,6 +8,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let model: AppModel
     private weak var actions: AppDelegate?
+    private var rendered: (mode: InputMode, paused: Bool)?
 
     /// Cột phím bên phải của menu (vị trí tab căn phải).
     private static let hintColumn: CGFloat = 250
@@ -27,11 +28,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         item.isVisible = visible
     }
 
-    func refresh() {
+    func refresh(sourceSelected: Bool? = nil) {
         let mode = model.currentMode
         // Bộ gõ đang dùng không phải Mr TV thì bộ gõ không nhận phím: hiện viền đứt như lúc tạm dừng.
-        let notSelected = mode == .vietnamese && !InputSourceInstaller.isSelected
+        let notSelected = mode == .vietnamese && !(sourceSelected ?? InputSourceInstaller.isSelected)
         let paused = Permissions.secureInputApp != nil || notSelected
+        if let rendered, rendered.mode == mode, rendered.paused == paused { return }
+        rendered = (mode, paused)
         item.button?.image = Self.icon(letter: mode == .vietnamese ? "V" : "E", filled: mode == .vietnamese, paused: paused)
         item.button?.toolTip = paused ? "Mr TV đang tạm dừng" : (mode == .vietnamese ? "Tiếng Việt" : "Tiếng Anh")
     }

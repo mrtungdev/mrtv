@@ -33,6 +33,8 @@ final class InputController: IMKInputController {
             if InputMethodState.shared.active === self {
                 InputMethodState.shared.active = nil
                 InputMethodState.shared.endCover()
+                // Đóng Spotlight, Raycast…: báo MrTV.app lùi về ứng dụng đứng trước, kẻo đường B kẹt ở bảng nổi.
+                SharedStore.clearClient(bundleID)
             }
         }
     }
@@ -92,17 +94,24 @@ final class InputController: IMKInputController {
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         MainActor.assumeIsolated {
-            guard let event, event.type == .keyDown, let client = TextClientAdapter(sender) else { return false }
-            if appliedVersion != InputMethodState.shared.version { refreshContext() }
+            guard let event, event.type == .keyDown else { return false }
+            let state = InputMethodState.shared
+            if appliedVersion != state.version { refreshContext() }
             if mode == .english { return false }
+            // Đường nhanh cho ứng dụng gõ đè (đường B): trả về ngay không cấp phát hay đọc `event.characters`
+            // khi chế độ nhập bảo mật đang tắt.
+            if passThrough && !state.cover.isOn && !SecureInput.isOn { return false }
+            // Phím tổng hợp do MrTV.app (đường B) phát: không bao giờ xử lý lại, kể cả lúc vừa chuyển ứng dụng hay đổi cách gõ.
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == TapMarker.value { return false }
+            guard let client = TextClientAdapter(sender) else { return false }
             let key = InputKey(code: Int(event.keyCode), modified: !event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
                                typed: event.characters)
             if passThrough {
                 // Ứng dụng khác đang bật chế độ nhập bảo mật: MrTV.app không thấy phím, bộ gõ gõ thay bằng chữ gạch chân.
                 // Chính ứng dụng đang gõ bật (hỏi mật khẩu trong Terminal) thì để phím đi nguyên.
                 if SecureInput.isOn(outside: bundleID) {
-                    InputMethodState.shared.startCover()
-                } else if !InputMethodState.shared.cover.take(key) {
+                    state.startCover()
+                } else if !state.cover.take(key) {
                     return false
                 }
             }

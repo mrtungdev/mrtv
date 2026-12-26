@@ -9,6 +9,8 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     static let shared = OnboardingWindowController()
     static let size = CGSize(width: 640, height: 500)
 
+    private let visibility = OnboardingVisibility()
+
     private init() {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
                               styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: true)
@@ -19,7 +21,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         window.backgroundColor = NSColor(Palette.window)
         super.init(window: window)
         window.delegate = self
-        window.contentView = NSHostingView(rootView: OnboardingView(model: AppModel.shared) { [weak self] in
+        window.contentView = NSHostingView(rootView: OnboardingView(model: AppModel.shared, visibility: visibility) { [weak self] in
             self?.close()
         })
         window.center()
@@ -31,17 +33,25 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func show() {
+        visibility.isVisible = true
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
+        visibility.isVisible = false
         AppModel.shared.onboardingDone = true
     }
 }
 
+@MainActor
+final class OnboardingVisibility: ObservableObject {
+    @Published var isVisible = false
+}
+
 struct OnboardingView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var visibility: OnboardingVisibility
     var finish: () -> Void
     @State private var step: Int
     @State private var trial: String
@@ -50,8 +60,9 @@ struct OnboardingView: View {
     /// Đọc lại bộ gõ và quyền: người dùng cấp quyền ở Cài đặt hệ thống khi cửa sổ này đang mở.
     private let timer = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
-    init(model: AppModel, step: Int = 1, trial: String = "", finish: @escaping () -> Void) {
+    init(model: AppModel, visibility: OnboardingVisibility = OnboardingVisibility(), step: Int = 1, trial: String = "", finish: @escaping () -> Void) {
         self.model = model
+        self.visibility = visibility
         self.finish = finish
         _step = State(initialValue: step)
         _trial = State(initialValue: trial)
@@ -69,7 +80,13 @@ struct OnboardingView: View {
         .foregroundColor(Palette.ink)
         .font(Fonts.text(13))
         .ignoresSafeArea(.container, edges: .top)
-        .onReceive(timer) { _ in reload() }
+        .onReceive(timer) { _ in
+            guard visibility.isVisible else { return }
+            reload()
+        }
+        .onChange(of: visibility.isVisible) { open in
+            if open { reload() }
+        }
     }
 
     private func reload() {

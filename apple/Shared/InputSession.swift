@@ -25,10 +25,15 @@ enum InputKey: Equatable {
         case _ where modified: self = .shortcut
         case 51: self = .backspace
         case 53: self = .escape
-        case 36, 48, 76, 115, 116, 117, 119, 121, 123, 124, 125, 126: self = .navigation
+        case 36, 48, 71, 76, 114, 115, 116, 117, 119, 121, 123, 124, 125, 126: self = .navigation
         default:
             let scalars = (typed ?? "").unicodeScalars
-            self = scalars.count == 1 ? .char(scalars.first!) : .navigation
+            if scalars.count == 1, let s = scalars.first,
+               s.value >= 0x20, s.value != 0x7F, !(0xF700...0xF8FF).contains(s.value) {
+                self = .char(s)
+            } else {
+                self = .navigation
+            }
         }
     }
 }
@@ -88,7 +93,9 @@ final class InputSession {
                 resumeIfNeeded(sel, scalar, client)
             }
             let edit = engine.key(scalar)
-            return path == .direct ? applyDirect(edit, client, sel) : applyComposing(edit, scalar, client)
+            return path == .direct
+                ? applyDirect(edit, client, sel, passedUTF16: String(scalar).utf16.count)
+                : applyComposing(edit, scalar, client)
         }
     }
 
@@ -132,7 +139,7 @@ final class InputSession {
         engine.resume(before)
     }
 
-    private func applyDirect(_ edit: TypingEngine.Edit, _ client: TextClient, _ sel: NSRange? = nil) -> Bool {
+    private func applyDirect(_ edit: TypingEngine.Edit, _ client: TextClient, _ sel: NSRange? = nil, passedUTF16: Int = 1) -> Bool {
         let sel = sel ?? client.selectedRange()
         guard sel.location != NSNotFound else {
             engine.reset()
@@ -153,7 +160,7 @@ final class InputSession {
         }
         // Theo dõi con trỏ cả sau dấu cách: lõi nhớ các từ vừa gõ để xoá lùi về sửa tiếp,
         // nên con trỏ nhảy chỗ khác thì phải quên chúng.
-        expectedCaret = caret + (edit.consumed ? 0 : 1)
+        expectedCaret = caret + (edit.consumed ? 0 : passedUTF16)
         return edit.consumed
     }
 
