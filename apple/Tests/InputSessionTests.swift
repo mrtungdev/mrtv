@@ -6,6 +6,9 @@ private final class FakeClient: TextClient {
     var caret = 0
     var marked: [UInt16] = []
     var markedStart = 0
+    /// Ô tự điền (thanh địa chỉ): gõ trúng phần đầu thì phần còn lại hiện ra, bôi đen ngay sau con trỏ.
+    var completion: [UInt16] = []
+    var selected = 0
 
     var visible: String {
         var all = text
@@ -14,7 +17,7 @@ private final class FakeClient: TextClient {
     }
 
     func selectedRange() -> NSRange {
-        NSRange(location: marked.isEmpty ? caret : markedStart + marked.count, length: 0)
+        NSRange(location: marked.isEmpty ? caret : markedStart + marked.count, length: selected)
     }
 
     func string(in range: NSRange) -> String? {
@@ -37,11 +40,17 @@ private final class FakeClient: TextClient {
                 caret = markedStart
                 marked = []
             }
+            text.removeSubrange(caret..<caret + selected)
             text.insert(contentsOf: u, at: caret)
             caret += u.count
         } else {
             text.replaceSubrange(replacementRange.location..<replacementRange.location + replacementRange.length, with: u)
             caret = replacementRange.location + u.count
+        }
+        selected = 0
+        if caret == text.count, completion.starts(with: text) {
+            text = completion
+            selected = text.count - caret
         }
     }
 
@@ -56,7 +65,10 @@ private final class FakeClient: TextClient {
         case .char(let c):
             insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0))
         case .backspace:
-            if caret > 0 {
+            if selected > 0 {
+                text.removeSubrange(caret..<caret + selected)
+                selected = 0
+            } else if caret > 0 {
                 text.remove(at: caret - 1)
                 caret -= 1
             }
@@ -111,6 +123,16 @@ final class InputSessionTests: XCTestCase {
         // Người dùng bấm chuột ra sau chữ "a" rồi xoá "a" và dấu cách: không được sửa nhầm thành "Tiếng".
         client.caret = 7
         XCTAssertEqual(type("\u{8}\u{8}s", path: .direct, client: client, session: session), "Tiêngsbc")
+    }
+
+    func testInlineCompletionKeepsWord() {
+        let address = FakeClient()
+        address.completion = Array("tiemnet.vn".utf16)
+        XCTAssertEqual(type("tieengs", path: .direct, client: address), "tiếng")
+        // Phím xoá chỉ xoá phần tự điền "ngdan.vn"; gõ f vẫn sửa được "hoa".
+        let search = FakeClient()
+        search.completion = Array("hoangdan.vn".utf16)
+        XCTAssertEqual(type("hoa\u{8}f", path: .direct, client: search), "hoà")
     }
 
     func testResumeWordBeforeCaret() {

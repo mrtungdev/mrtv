@@ -72,8 +72,9 @@ final class InputSession {
         contextKnown = false
     }
 
+    /// Vùng bôi đen bắt đầu đúng chỗ vừa gõ là phần ô tự điền ("vie|tnamnet.vn"): vẫn đang gõ dở từ đó.
     private func checkCaret(_ sel: NSRange) {
-        if let expected = expectedCaret, sel.location != expected || sel.length != 0 {
+        if let expected = expectedCaret, sel.location != expected {
             engine.reset()
             contextKnown = false
         }
@@ -149,6 +150,8 @@ final class InputSession {
         guard path == .composing else {
             let sel = client.selectedRange()
             checkCaret(sel)
+            // Phím này chỉ xoá phần ô tự điền, chữ đã gõ còn nguyên.
+            if sel.length != 0, sel.location == expectedCaret { return false }
             guard sel.location != NSNotFound, sel.length == 0 else {
                 // Xoá một vùng đang bôi đen: chữ quanh con trỏ đã khác, bắt đầu lại.
                 engine.reset()
