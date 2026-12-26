@@ -29,8 +29,9 @@ Chưa làm Windows, nhưng lõi được viết để sau này dùng lại đư�
                 └──── UserDefaults chung + Darwin notification ────┘
 ```
 
-- **Đường A** chạy trong bộ gõ chuẩn. Ứng dụng AppKit/WebKit đã kiểm tra thì chèn chữ ngay rồi sửa dấu bằng `insertText(_:replacementRange:)`. Ứng dụng khác dùng chữ đang soạn: không mất chữ, nhưng Chromium vẫn vẽ một gạch chân mảnh (đã kiểm chứng trong mã nguồn Chromium).
-- **Đường B** chạy trong MrTV.app bằng CGEventTap, như OpenKey/EVKey/Gõ Nhanh: nuốt phím, phát phím xoá rồi chữ mới, với độ trễ riêng theo ứng dụng. Mọi phím tổng hợp chỉ phát từ MrTV.app (một bộ quyền), mang dấu `eventSourceUserData = "MRTV"` để không bị xử lý lại.
+- **Đường A** chạy trong bộ gõ chuẩn. Ứng dụng AppKit đã kiểm tra thì chèn chữ ngay rồi sửa dấu bằng `insertText(_:replacementRange:)`. Ứng dụng khác dùng chữ đang soạn: không mất chữ, nhưng Chromium vẫn vẽ một gạch chân mảnh (đã kiểm chứng trong mã nguồn Chromium).
+- **Đường B** chạy trong MrTV.app bằng CGEventTap, như OpenKey/EVKey/Gõ Nhanh: nuốt phím, phát phím xoá rồi chữ mới (mỗi ký tự một sự kiện), với độ trễ riêng theo ứng dụng. Phát ngay trong tap bằng `CGEventTapPostEvent`; `CGEventPost` bắt phím tổng hợp quay lại xếp hàng sau các phím người dùng vừa gõ, nên gõ nhanh là đảo chữ. Mọi phím tổng hợp chỉ phát từ MrTV.app (một bộ quyền), mang dấu `eventSourceUserData = "MRTV"` để không bị xử lý lại.
+- **Đọc chữ trước con trỏ** (`AXContext`, chỉ khi con trỏ vừa đổi chỗ): trong trang web phải đọc theo text marker, không theo vị trí. Chromium đưa cả chữ do CSS vẽ (dòng gợi ý của ô trống) vào, bỏ mất chỗ xuống dòng, và mỗi giây mới cập nhật cây Trợ năng một lần, nên gõ trong 1,5 giây sau khi con trỏ đổi chỗ thì coi là từ mới.
 - **Hồ sơ ứng dụng** (`apple/Shared/Resources/app-profiles.json`) chọn đường cho từng ứng dụng. Bộ gõ thấy hồ sơ chọn đường B và MrTV.app đang chạy tap thì để phím đi thẳng. Hồ sơ ban đầu là phỏng đoán; bộ thử ứng dụng sẽ chốt lại (ứng dụng nào 0 lần mất chữ ở cả hai đường thì chọn đường không gạch chân).
 
 ## Tốc độ

@@ -30,7 +30,7 @@ Xem và cấp quyền ở **Cài đặt › Chung › Quyền**.
 
 | Quyền | Dùng để | Không có thì |
 |---|---|---|
-| Trợ năng | Gõ đè ở Chrome, VS Code, Terminal…; đọc chữ trước con trỏ để sửa dấu từ đã gõ; đọc và thay chữ bạn bôi đen; đặt nhãn Việt/Anh ngay dưới con trỏ chữ | Các ứng dụng đó dùng chữ gạch chân; bảng lệnh chỉ chạy trên chữ vừa chép |
+| Trợ năng | Gõ đè ở trình duyệt, VS Code, Terminal…; đọc chữ trước con trỏ để sửa dấu từ đã gõ; đọc và thay chữ bạn bôi đen; đặt nhãn Việt/Anh ngay dưới con trỏ chữ | Các ứng dụng đó dùng chữ gạch chân; bảng lệnh chỉ chạy trên chữ vừa chép |
 | Giám sát đầu vào | Không cần khi đã có Trợ năng. Chỉ để nghe phím `fn` và `⌥⌥` khi chưa có Trợ năng | Đổi Việt/Anh bằng menu Mr TV thay vì phím |
 
 Mr TV không lưu và không gửi đi chữ đọc được qua các quyền này.
@@ -72,7 +72,8 @@ Ví dụ: `Vie65t` → Việt, `d9u7o7c5` → được.
 - **Quên dấu ở từ trước?** Đặt con trỏ ngay sau từ đó rồi gõ dấu:
   - xoá lùi về: gõ *Tiêng*, cách, gõ tiếp vài chữ, xoá lùi về sau chữ *g* rồi bấm `s` là ra *Tiếng*;
   - hoặc bấm chuột, phím mũi tên tới ngay sau từ: *Viêt* thêm `j` thành *Việt*, *ban* thêm `j` thành *bạn*.
-  - con trỏ nằm giữa một từ (ngay sau nó còn chữ) thì Mr TV gõ như chữ mới, không đụng vào từ đang có. Ở ứng dụng gõ đè (Chrome, VS Code…) cần quyền Trợ năng để đọc chữ trước con trỏ.
+  - con trỏ nằm giữa một từ (ngay sau nó còn chữ) thì Mr TV gõ như chữ mới, không đụng vào từ đang có. Ở ứng dụng gõ đè cần quyền Trợ năng để đọc chữ trước con trỏ.
+  - Chrome, Zalo, VS Code và các ứng dụng Electron báo vị trí con trỏ chậm khoảng một giây: đặt con trỏ rồi chờ hơn một giây mới gõ dấu. Gõ ngay thì Mr TV coi là từ mới. Ứng dụng nào không cho đọc chữ thì xoá từ đó gõ lại.
 - **Gõ tiếp từ cũ**: xoá lùi qua dấu cách hay dấu câu là quay lại từ trước, gõ tiếp như đang gõ dở: *hoa,* xoá dấu phẩy rồi bấm `f` → *hoà*; *viêt* xoá chữ *t*, gõ `n` → *viên*.
 - **ươ gõ một lần là ra**: `uow` → *ươ*, `nguowi` → *ngươi*. Riêng *thuở, huơ, khuơ* giữ "uơ" cho đúng chính tả.
 
@@ -89,7 +90,7 @@ Các cách trên luôn bật, không cần chỉnh gì.
 ## 3. Đổi Việt ⇄ Anh
 
 - Bấm `fn` để đổi, hoặc chọn **Tiếng Việt** / **Tiếng Anh** trong menu Mr TV. Biểu tượng trên thanh menu đổi giữa **V** (ô đặc) và **E** (ô viền).
-- Mr TV **nhớ chế độ riêng cho từng ứng dụng**: Slack tiếng Việt, VS Code tiếng Anh… Tắt ở **Cài đặt › Ứng dụng › Nhớ Việt/Anh theo ứng dụng** nếu muốn dùng chung một chế độ.
+- Mr TV **nhớ chế độ riêng cho từng ứng dụng**: Slack tiếng Việt, VS Code tiếng Anh… Ứng dụng chưa đổi bao giờ là tiếng Việt. Tắt ở **Cài đặt › Ứng dụng › Nhớ Việt/Anh theo ứng dụng** nếu muốn dùng chung một chế độ.
 - Nhãn nhỏ "V Tiếng Việt · Chrome" hiện ngay dưới con trỏ chữ khoảng một giây mỗi khi đổi. Không đọc được vị trí con trỏ thì nhãn hiện giữa cửa sổ đang dùng. Tắt ở **Cài đặt › Chung**.
 - Đổi `fn` sang phím khác ở **Cài đặt › Phím**.
 
@@ -129,9 +130,9 @@ Mỗi ứng dụng có một **cách gõ** cho biết Mr TV đưa chữ vào b�
 
 | Cách | Tự động dùng cho | Đặc điểm |
 |---|---|---|
-| **Gõ chuẩn** | Ứng dụng của Apple: Ghi chú, Mail, Pages, Safari, Xcode, TextEdit | Không gạch chân |
-| **Gõ đè** | Chrome, Edge, Arc, VS Code, Cursor, Slack, Zalo, Notion, Word, Excel, Terminal, iTerm2, JetBrains… và ứng dụng chưa có trong danh sách | Xoá rồi gõ lại, không gạch chân. Cần quyền Trợ năng |
-| **Chữ gạch chân** | Spotlight; mọi ứng dụng gõ đè khi chưa có quyền Trợ năng | Không bao giờ mất chữ; ứng dụng vẽ gạch chân hay khung quanh chữ đang gõ |
+| **Gõ chuẩn** | Ứng dụng của Apple: Ghi chú, Mail, Pages, Xcode, TextEdit | Không gạch chân |
+| **Gõ đè** | Safari, Chrome, Edge, Arc, VS Code, Cursor, Slack, Zalo, Notion, Word, Excel, Terminal, iTerm2, JetBrains… và ứng dụng chưa có trong danh sách | Xoá rồi gõ lại, không gạch chân. Cần quyền Trợ năng |
+| **Chữ gạch chân** | Spotlight; máy ảo và máy từ xa (Parallels, VMware, Windows App, TeamViewer…); mọi ứng dụng gõ đè khi chưa có quyền Trợ năng, hay khi ứng dụng khác đang bật chế độ nhập bảo mật | Không bao giờ mất chữ; ứng dụng vẽ gạch chân hay khung quanh chữ đang gõ |
 
 Bảng ở Cài đặt › Ứng dụng có ứng dụng vừa dùng, ứng dụng bạn đã đổi (có chấm **đã đổi**) và ứng dụng bạn tự thêm bằng nút **+**. Mỗi dòng chọn được chế độ Việt/Anh nhớ cho ứng dụng đó và cách gõ. **Về Tự động** bỏ lựa chọn riêng của dòng đang chọn.
 
