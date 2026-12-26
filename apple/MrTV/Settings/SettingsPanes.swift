@@ -655,7 +655,7 @@ struct AppsPane: View {
             .contentShape(Rectangle())
             .onTapGesture { selected = on ? nil : app.id }
             Picker("Việt/Anh trong \(app.name)", selection: Binding(
-                get: { SharedStore.rememberedMode(for: app.id) ?? SharedStore.mode(for: nil) },
+                get: { SharedStore.mode(for: app.id) },
                 set: { SharedStore.setRememberedMode($0, for: app.id); version += 1 })) {
                 Text("Tiếng Việt").tag(InputMode.vietnamese)
                 Text("Tiếng Anh").tag(InputMode.english)

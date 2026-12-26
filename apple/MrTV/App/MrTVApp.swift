@@ -68,7 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TapTypist.shared.start()
         DarwinNotice.modeChanged.observe { Task { @MainActor in AppDelegate.current?.modeChanged() } }
         DarwinNotice.clientChanged.observe {
-            Task { @MainActor in TapTypist.shared.frontAppChanged(bundleID: SharedStore.activeClient) }
+            Task { @MainActor in
+                TapTypist.shared.frontAppChanged(bundleID: SharedStore.activeClient)
+                AppDelegate.current?.status?.refresh()
+            }
         }
 
         if !model.onboardingDone {
