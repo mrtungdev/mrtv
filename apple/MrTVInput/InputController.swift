@@ -12,8 +12,6 @@ final class InputController: IMKInputController {
     private var bundleID: String?
     private var mode: InputMode = .vietnamese
     private var passThrough = false
-    private var cover = Cover()
-    static let coverFlag = SharedFlag(Cover.flagName)
 
     // MARK: Vòng đời
 
@@ -25,7 +23,7 @@ final class InputController: IMKInputController {
             SharedStore.reportClient(bundleID)
             refreshContext()
             session.commit(nil)
-            uncover()
+            InputMethodState.shared.endCover()
         }
     }
 
@@ -34,6 +32,7 @@ final class InputController: IMKInputController {
             session.commit(TextClientAdapter(sender))
             if InputMethodState.shared.active === self {
                 InputMethodState.shared.active = nil
+                InputMethodState.shared.endCover()
             }
         }
     }
@@ -63,7 +62,7 @@ final class InputController: IMKInputController {
         let newMode = SharedStore.mode(for: bundleID)
         if newMode != mode {
             session.commit(TextClientAdapter(client()))
-            uncover()
+            state.endCover()
         }
         mode = newMode
         let profile = SharedStore.profile(for: bundleID)
@@ -75,6 +74,7 @@ final class InputController: IMKInputController {
         if newPassThrough != passThrough || newPath != session.path {
             // Đổi cách gõ giữa chừng: chốt chữ đang soạn và bỏ từ đang gõ, kẻo cách mới sửa nhầm chữ của cách cũ.
             session.commit(TextClientAdapter(client()))
+            state.endCover()
         }
         passThrough = newPassThrough
         session.path = newPath
@@ -83,7 +83,7 @@ final class InputController: IMKInputController {
     @MainActor
     func toggleMode() {
         session.commit(TextClientAdapter(client()))
-        uncover()
+        InputMethodState.shared.endCover()
         mode = mode.toggled
         SharedStore.setMode(mode, for: bundleID)
     }
@@ -101,20 +101,13 @@ final class InputController: IMKInputController {
                 // Ứng dụng khác đang bật chế độ nhập bảo mật: MrTV.app không thấy phím, bộ gõ gõ thay bằng chữ gạch chân.
                 // Chính ứng dụng đang gõ bật (hỏi mật khẩu trong Terminal) thì để phím đi nguyên.
                 if SecureInput.isOn(outside: bundleID) {
-                    cover.isOn = true
-                    Self.coverFlag.set(true)
-                } else if !cover.take(key) {
+                    InputMethodState.shared.startCover()
+                } else if !InputMethodState.shared.cover.take(key) {
                     return false
                 }
             }
             return session.handle(key, client: client)
         }
-    }
-
-    private func uncover() {
-        guard cover.isOn else { return }
-        cover.isOn = false
-        Self.coverFlag.set(false)
     }
 
     // MARK: Menu bộ gõ

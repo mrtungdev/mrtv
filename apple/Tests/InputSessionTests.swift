@@ -173,10 +173,12 @@ final class InputSessionTests: XCTestCase {
             }
             return nil
         }
-        _ = tap.changed()
+        XCTAssertNil(tap.changed())
         ime.set(true)
         XCTAssertEqual(next(), true)
         XCTAssertNil(tap.changed())
+        // MrTV.app mở lại sau khi từ đó đã gõ xong: cờ còn bật nhưng không phải thay đổi mới.
+        XCTAssertNil(SharedFlag(name).changed())
         ime.set(false)
         XCTAssertEqual(next(), false)
     }

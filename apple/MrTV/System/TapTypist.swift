@@ -48,7 +48,7 @@ final class TapTypist: @unchecked Sendable {
     private var source: CGEventSource?
     /// Bộ gõ đang gõ dở một từ mà tap không thấy phím. Chỉ dùng trên luồng của tap.
     private var cover = Cover()
-    private let coverFlag = SharedFlag(Cover.flagName)
+    private var coverFlag: SharedFlag?
 
     /// Phím 1, 2, 3, esc khi thanh gợi ý đang mở. Trả về true để nuốt phím. Gọi trên luồng của tap.
     /// Đối số thứ hai: đang mở danh sách đầy đủ (⌥⌥), nhận thêm 4–9, mũi tên và ↩.
@@ -166,6 +166,8 @@ final class TapTypist: @unchecked Sendable {
         source = CGEventSource(stateID: .privateState)
         source?.userData = Self.marker
         engine = TypingEngine(SharedStore.engine)
+        cover = Cover()
+        coverFlag = SharedFlag(Cover.flagName)
         // Cả lúc thả chuột: kéo bôi đen một lúc rồi gõ ngay thì Chromium vẫn còn báo chỗ con trỏ cũ (xem `idle`).
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.leftMouseDown.rawValue)
             | (1 << CGEventType.leftMouseUp.rawValue) | (1 << CGEventType.rightMouseDown.rawValue)
@@ -229,7 +231,7 @@ final class TapTypist: @unchecked Sendable {
             forget(engine)
             return pass
         }
-        if let on = coverFlag.changed() {
+        if let on = coverFlag?.changed() {
             cover.isOn = on
             forget(engine)
         }

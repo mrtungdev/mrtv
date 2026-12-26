@@ -16,6 +16,10 @@ final class InputMethodState {
     private(set) var version = 0
     /// MrTV.app đang chạy đường B (event tap) và đã có quyền.
     private(set) var tapActive = false
+    /// Từ mà bộ gõ đang gõ thay cho gõ đè. Một cho cả tiến trình, như cờ báo cho tap: mỗi ô nhập có một InputController
+    /// riêng, để ở đó thì sang ô khác là cờ còn bật mà không ai tắt.
+    var cover = Cover()
+    private let coverFlag = SharedFlag(Cover.flagName)
 
     weak var active: InputController?
 
@@ -24,7 +28,7 @@ final class InputMethodState {
     func start() {
         reload()
         // Bộ gõ lần trước văng giữa một từ thì cờ còn bật: gõ đè sẽ nhường cả từ kế cho bộ gõ mới, mà nó không hay biết.
-        InputController.coverFlag.set(false)
+        coverFlag.set(false)
         DarwinNotice.settingsChanged.observe { Task { @MainActor in InputMethodState.shared.reload() } }
         DarwinNotice.modeChanged.observe { Task { @MainActor in InputMethodState.shared.active?.refreshContext() } }
         DarwinNotice.toggleMode.observe { Task { @MainActor in InputMethodState.shared.active?.toggleMode() } }
@@ -37,6 +41,17 @@ final class InputMethodState {
             guard app?.bundleIdentifier == InputMethodState.companionID else { return }
             MainActor.assumeIsolated { InputMethodState.shared.companionExited() }
         }
+    }
+
+    func startCover() {
+        cover.isOn = true
+        coverFlag.set(true)
+    }
+
+    func endCover() {
+        guard cover.isOn else { return }
+        cover.isOn = false
+        coverFlag.set(false)
     }
 
     private func companionExited() {

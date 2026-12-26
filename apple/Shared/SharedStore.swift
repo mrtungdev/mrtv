@@ -264,6 +264,8 @@ final class SharedFlag: @unchecked Sendable {
     init(_ name: String) {
         self.name = name
         notify_register_check(name, &token)
+        // Lần hỏi đầu sau khi đăng ký luôn báo có đổi, nhưng đó là giá trị cũ: cờ của một từ đã gõ xong vẫn còn bật.
+        _ = changed()
     }
 
     deinit { notify_cancel(token) }
@@ -273,7 +275,7 @@ final class SharedFlag: @unchecked Sendable {
         notify_post(name)
     }
 
-    /// Giá trị mới; nil khi không ai đặt lại từ lần hỏi trước.
+    /// Giá trị mới; nil khi không ai đặt lại từ lần hỏi trước (hay từ lúc tạo).
     func changed() -> Bool? {
         var fresh: Int32 = 0
         var state: UInt64 = 0
