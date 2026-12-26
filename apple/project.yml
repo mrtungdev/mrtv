@@ -18,8 +18,8 @@ settings:
     # Xcode 27 mặc định có thể chỉ build arm64: ghi rõ để có bản chạy cả máy Intel.
     ARCHS: "arm64 x86_64"
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1.1"
+    CURRENT_PROJECT_VERSION: "34"
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
