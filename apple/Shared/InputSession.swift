@@ -36,6 +36,8 @@ enum InputKey: Equatable {
 /// Chế độ nhập bảo mật giấu phím khỏi gõ đè, bộ gõ gõ thay. Thôi giấu giữa một từ thì bộ gõ gõ nốt từ đó, gõ đè bắt đầu
 /// từ từ sau. Hai tiến trình cùng theo luật này trên cùng những phím, nên không phím nào bị gõ hai lần hay bỏ sót.
 struct Cover {
+    /// Bộ gõ đặt lại mỗi lần gõ thay một phím mà gõ đè không thấy, và khi sang ô khác.
+    static let flagName = "dev.mrtung.mrtv.tap-covered"
     var isOn = false
 
     /// Phím mà cả hai bên cùng thấy. true: phần của bộ gõ.

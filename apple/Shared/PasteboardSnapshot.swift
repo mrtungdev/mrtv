@@ -29,16 +29,19 @@ struct PasteboardSnapshot: @unchecked Sendable {
         let saved = PasteboardSnapshot(board)
         let before = board.changeCount
         let deadline = Date().addingTimeInterval(timeout)
+        var copied: Int?
         copy()
         @MainActor func check() {
-            let changed = board.changeCount != before
-            let text = changed ? board.string(forType: .string) : nil
+            if copied == nil, board.changeCount != before { copied = board.changeCount }
+            // Đổi thêm lần nữa: người dùng vừa chép cái khác, để nguyên.
+            if let copied, copied != board.changeCount { return done(nil) }
+            let text = copied == nil ? nil : board.string(forType: .string)
             guard text != nil || Date() >= deadline else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { MainActor.assumeIsolated { check() } }
                 return
             }
             let selected = !copiedWithoutSelection(board)
-            if changed { saved.restore(to: board) }
+            if copied != nil { saved.restore(to: board) }
             done(selected ? text : nil)
         }
         check()

@@ -151,8 +151,12 @@ final class SelectionService {
     /// chữ đang bôi đen không còn là `original` thì không thay bừa, mà chép kết quả vào clipboard để người dùng tự dán.
     func replaceSelection(with text: String, original: String? = nil, in target: Target? = nil) {
         guard let el = target?.element ?? focusedElement() else { return paste(text) }
-        if let original, let now = selectedText(el), now != original, AXContext.field(el) != .chromium {
-            return copyInstead(text, why: "Chữ bôi đen đã khác")
+        // Trang web của Chromium báo chậm nên không so được; ở đó bấm ra ngoài là bảng lệnh đã đóng, không tới đây.
+        if let original, AXContext.field(el) != .chromium {
+            var now: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &now)
+            if result == .cannotComplete { return copyInstead(text, why: "Ứng dụng không trả lời") }
+            if let now = now as? String, now != original { return copyInstead(text, why: "Chữ bôi đen đã khác") }
         }
         // Chờ lâu hơn khi đọc: ứng dụng chậm vẫn đang thay.
         AXUIElementSetMessagingTimeout(el, 1)

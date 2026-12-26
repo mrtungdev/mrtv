@@ -23,6 +23,8 @@ final class InputMethodState {
 
     func start() {
         reload()
+        // Bộ gõ lần trước văng giữa một từ thì cờ còn bật: gõ đè sẽ nhường cả từ kế cho bộ gõ mới, mà nó không hay biết.
+        InputController.coverFlag.set(false)
         DarwinNotice.settingsChanged.observe { Task { @MainActor in InputMethodState.shared.reload() } }
         DarwinNotice.modeChanged.observe { Task { @MainActor in InputMethodState.shared.active?.refreshContext() } }
         DarwinNotice.toggleMode.observe { Task { @MainActor in InputMethodState.shared.active?.toggleMode() } }

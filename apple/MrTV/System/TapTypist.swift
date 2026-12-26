@@ -24,8 +24,6 @@ final class TapTypist: @unchecked Sendable {
         var client: String?
         var version = 0
         var needsReset = true
-        /// Bộ gõ đang gõ dở một từ mà tap không thấy phím.
-        var cover = Cover()
         var selection = SelectionTrace()
         var quickBarOpen = false
         var quickBarList = false
@@ -48,6 +46,9 @@ final class TapTypist: @unchecked Sendable {
     /// Lúc có phím hay cú bấm chuột gần nhất.
     private var lastInput: TimeInterval = 0
     private var source: CGEventSource?
+    /// Bộ gõ đang gõ dở một từ mà tap không thấy phím. Chỉ dùng trên luồng của tap.
+    private var cover = Cover()
+    private let coverFlag = SharedFlag(Cover.flagName)
 
     /// Phím 1, 2, 3, esc khi thanh gợi ý đang mở. Trả về true để nuốt phím. Gọi trên luồng của tap.
     /// Đối số thứ hai: đang mở danh sách đầy đủ (⌥⌥), nhận thêm 4–9, mũi tên và ↩.
@@ -77,12 +78,6 @@ final class TapTypist: @unchecked Sendable {
                 TapTypist.shared.state.withLock { $0.version += 1 }
                 // Cách gõ của ứng dụng đang dùng có thể vừa đổi (menu, Cài đặt): đọc lại hồ sơ ngay như bộ gõ.
                 Task { @MainActor in TapTypist.shared.profileChanged() }
-            }
-            DarwinNotice.tapCovered.observe {
-                TapTypist.shared.state.withLock {
-                    $0.cover.isOn = true
-                    $0.needsReset = true
-                }
             }
             DarwinNotice.modeChanged.observe {
                 Task { @MainActor in TapTypist.shared.frontAppChanged(bundleID: TapTypist.shared.state.current.client) }
@@ -116,7 +111,6 @@ final class TapTypist: @unchecked Sendable {
             // Zalo dựng lại ô nhập sau mỗi tin nên bộ gõ báo lại cùng ứng dụng: giữ nguyên, kẻo phím đầu
             // của tin sau đọc phải chữ của tin vừa gửi.
             if $0.client != bundleID || $0.mode != mode { $0.needsReset = true }
-            $0.cover.isOn = false
             $0.client = bundleID
             Self.apply(profile, to: &$0)
             $0.mode = mode
@@ -235,6 +229,10 @@ final class TapTypist: @unchecked Sendable {
             forget(engine)
             return pass
         }
+        if let on = coverFlag.changed() {
+            cover.isOn = on
+            forget(engine)
+        }
         if st.quickBarOpen, let keys = quickBarKeys, keys(keyCode, st.quickBarList) {
             return nil
         }
@@ -242,9 +240,8 @@ final class TapTypist: @unchecked Sendable {
         var length = 0
         var chars = [UniChar](repeating: 0, count: 4)
         event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
-        if st.cover.isOn {
-            let key = InputKey(code: Int(keyCode), modified: modified, typed: String(utf16CodeUnits: chars, count: min(length, 4)))
-            state.withLock { _ = $0.cover.take(key) }
+        if cover.take(InputKey(code: Int(keyCode), modified: modified, typed: String(utf16CodeUnits: chars, count: min(length, 4)))) {
+            forget(engine)
             return pass
         }
         if st.needsReset {
@@ -292,7 +289,10 @@ final class TapTypist: @unchecked Sendable {
                 forget(engine)
                 return pass
             }
-            post(backspaces: edit.deleteKeys, text: edit.text, delay: st.delay, fixAutocomplete: st.fixAutocomplete, proxy)
+            // Trang web của Chromium không biết được là có gợi ý hay không (xem `mayShowCompletion`): esc xoá cả câu gõ tắt,
+            // xoá dư một chữ ở ô đã đầy là mất chữ người dùng.
+            post(backspaces: edit.deleteKeys, text: edit.text, delay: st.delay,
+                 fixAutocomplete: st.fixAutocomplete && currentField() != .chromium, proxy)
             return nil
         case 115, 116, 117, 119, 121, 123, 124, 125, 126:
             forget(engine)
@@ -326,8 +326,12 @@ final class TapTypist: @unchecked Sendable {
     /// Ô đang gõ có thể đang bôi đen phần gợi ý tự điền. Trang web trong Safari đọc được chắc chắn nên không có là không:
     /// ký tự giả làm mất chữ ở ô đã đầy (`maxlength`). Ở nơi khác gợi ý có thể vừa hiện ra, cứ coi là có.
     private func mayShowCompletion() -> Bool {
-        field = field ?? AXContext.focusedField()
-        return field != .webkit || AXContext.selectionLength() != 0
+        currentField() != .webkit || (AXContext.selectionLength() ?? 0) > 0
+    }
+
+    private func currentField() -> AXContext.Field? {
+        if field == nil { field = AXContext.focusedField() }
+        return field
     }
 
     /// Xoá rồi gõ lại. Chỉ chờ một lần giữa loạt phím xoá và chữ mới (ứng dụng nào cần), không chờ
@@ -346,11 +350,10 @@ final class TapTypist: @unchecked Sendable {
     }
 
     private func postText(_ text: String, delay: useconds_t, _ proxy: CGEventTapProxy) {
-        let keys = SyntheticText.keys(text)
         // Câu gõ tắt dài: cứ 20 ký tự nghỉ một nhịp cho ứng dụng kịp nhận, cả câu nghỉ tối đa 100 ms: giữ phím lâu quá
         // một giây là macOS tắt tap.
-        let pause = min(max(delay, 1000), 100_000 / useconds_t(keys.count / 20 + 1))
-        for (i, key) in keys.enumerated() {
+        let pause = min(max(delay, 1000), 100_000 / useconds_t(text.count / 20 + 1))
+        for (i, key) in SyntheticText.keys(text).enumerated() {
             if i > 0 && i % 20 == 0 { usleep(pause) }
             postKey(0, key, proxy)
         }

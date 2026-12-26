@@ -23,10 +23,10 @@ struct SelectionTrace {
     mutating func key(code: Int, command: Bool, modified: Bool, shift: Bool, time: TimeInterval) {
         at = time
         switch code {
-        case 0 where command: maySelect = true  // ⌘A
+        case 7 where command, 9 where command: maySelect = false  // ⌘X, ⌘V
         case 115, 116, 119, 121, 123...126: maySelect = shift
-        // Phím tắt khác giữ nguyên: ⌘C, hay chính tổ hợp mở bảng lệnh.
-        case _ where modified: break
+        // Phím tắt nào cũng có thể bôi đen (⌘A, ⌘D ở VS Code); Tab sang ô mới, esc đóng ô tìm cũng vậy.
+        case _ where modified, 48, 53: maySelect = true
         default: maySelect = false
         }
     }

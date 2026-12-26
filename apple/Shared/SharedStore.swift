@@ -1,4 +1,5 @@
 import Foundation
+import notify
 import os
 
 /// Nhật ký của Mr TV. Không bao giờ ghi chữ người dùng gõ.
@@ -242,8 +243,6 @@ enum DarwinNotice: String {
     case toggleMode = "dev.mrtung.mrtv.toggle-mode"
     /// Bộ gõ vừa chuyển sang một ô nhập chữ của ứng dụng khác (xem `SharedStore.activeClient`).
     case clientChanged = "dev.mrtung.mrtv.client-changed"
-    /// Bộ gõ vừa gõ thay một phím mà gõ đè không thấy (xem `Cover`).
-    case tapCovered = "dev.mrtung.mrtv.tap-covered"
 
     func post() {
         let center = CFNotificationCenterGetDarwinNotifyCenter()
@@ -253,6 +252,34 @@ enum DarwinNotice: String {
     /// Gọi `handler` trên luồng chính mỗi khi có thông báo, kể cả từ tiến trình khác.
     func observe(_ handler: @escaping @Sendable () -> Void) {
         DarwinCenter.shared.observe(rawValue, handler)
+    }
+}
+
+/// Cờ bật tắt dùng chung giữa hai tiến trình. `DarwinNotice` đến nơi qua luồng chính nên có thể tới sau vài phím;
+/// cờ này hỏi được ngay trên luồng của tap, lúc phím tới.
+final class SharedFlag: @unchecked Sendable {
+    private let name: String
+    private var token: Int32 = NOTIFY_TOKEN_INVALID
+
+    init(_ name: String) {
+        self.name = name
+        notify_register_check(name, &token)
+    }
+
+    deinit { notify_cancel(token) }
+
+    func set(_ on: Bool) {
+        notify_set_state(token, on ? 1 : 0)
+        notify_post(name)
+    }
+
+    /// Giá trị mới; nil khi không ai đặt lại từ lần hỏi trước.
+    func changed() -> Bool? {
+        var fresh: Int32 = 0
+        var state: UInt64 = 0
+        guard notify_check(token, &fresh) == NOTIFY_STATUS_OK, fresh != 0,
+              notify_get_state(token, &state) == NOTIFY_STATUS_OK else { return nil }
+        return state == 1
     }
 }
 

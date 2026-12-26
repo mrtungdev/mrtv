@@ -87,6 +87,22 @@ final class PasteboardSnapshotTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), "cũ")
     }
 
+    @MainActor
+    func testBorrowLeavesNewerCopyAlone() {
+        board.clearContents()
+        board.setString("cũ", forType: .string)
+        let board = board!
+        XCTAssertNil(borrow {
+            board.clearContents()
+            board.setData(Data([1, 2, 3]), forType: .tiff)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                board.clearContents()
+                board.setString("người dùng vừa chép", forType: .string)
+            }
+        })
+        XCTAssertEqual(board.string(forType: .string), "người dùng vừa chép")
+    }
+
     func testKeepsEveryItem() {
         board.clearContents()
         board.writeObjects(["một" as NSString, "hai" as NSString])

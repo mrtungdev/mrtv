@@ -162,6 +162,25 @@ final class InputSessionTests: XCTestCase {
         XCTAssertTrue(cover.isOn)
     }
 
+    func testSharedFlagIsReadWithoutMainThread() {
+        // Hai tiến trình là hai bản của cùng một cờ. Luồng chính (bài thử này) không chạy run loop.
+        let name = "dev.mrtung.mrtv.tests.\(UUID().uuidString)"
+        let ime = SharedFlag(name), tap = SharedFlag(name)
+        func next() -> Bool? {
+            for _ in 0..<200 {
+                if let value = tap.changed() { return value }
+                usleep(1000)
+            }
+            return nil
+        }
+        _ = tap.changed()
+        ime.set(true)
+        XCTAssertEqual(next(), true)
+        XCTAssertNil(tap.changed())
+        ime.set(false)
+        XCTAssertEqual(next(), false)
+    }
+
     func testResumeWordBeforeCaret() {
         // Con trỏ ở cuối "Viêt" có sẵn (vừa bấm chuột tới), gõ j ra "Việt".
         XCTAssertEqual(type("j", path: .direct, client: FakeClient("Tôi ở Viêt")), "Tôi ở Việt")
@@ -239,10 +258,12 @@ final class SelectionTraceTests: XCTestCase {
         trace.mouseDown(at: CGPoint(x: 10, y: 10), clicks: 1, shift: false, time: 2)
         trace.mouseUp(at: CGPoint(x: 90, y: 10), time: 2.5)
         XCTAssertTrue(trace.maySelect)
-        // Phím tắt khác giữ nguyên, gõ chữ thì hết.
-        trace.key(code: 8, command: true, modified: true, shift: false, time: 3)
+        // Gõ chữ thì hết. Phím tắt có thể bôi đen (⌘D ở VS Code), trừ dán.
+        trace.key(code: 17, command: false, modified: false, shift: false, time: 3)
+        XCTAssertFalse(trace.maySelect)
+        trace.key(code: 2, command: true, modified: true, shift: false, time: 3.5)
         XCTAssertTrue(trace.maySelect)
-        trace.key(code: 17, command: false, modified: false, shift: false, time: 4)
+        trace.key(code: 9, command: true, modified: true, shift: false, time: 4)
         XCTAssertFalse(trace.maySelect)
         XCTAssertEqual(trace.at, 4)
         // ⇧← bôi đen, ← thì thôi, ⌘A bôi đen cả ô, bấm đúp bôi đen một từ.

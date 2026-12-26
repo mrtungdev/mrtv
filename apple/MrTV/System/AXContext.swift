@@ -23,8 +23,9 @@ enum AXContext {
 
     private static func classify(_ element: AXUIElement) throws -> Field {
         var out: CFArray?
-        guard try answered(AXUIElementCopyAttributeNames(element, &out)), let names = out as? [String],
-              names.contains("AXStartTextMarker") else { return .native }
+        // Ô nào cũng có tên thuộc tính; không có là ô vừa đóng.
+        guard AXUIElementCopyAttributeNames(element, &out) == .success, let names = out as? [String], !names.isEmpty else { throw NoAnswer() }
+        guard names.contains("AXStartTextMarker") else { return .native }
         if names.contains("ChromeAXNodeId") { return .chromium }
         return names.contains("AXIntersectionWithSelectionRange") ? .webkit : .gecko
     }
@@ -69,11 +70,12 @@ enum AXContext {
             try ask(element, "AXStringForTextMarkerRange", AXTextMarkerRangeCreate(nil, from, to)) as? String
         }
         let before = try text(AXTextMarkerRangeCopyStartMarker(whole as! AXTextMarkerRange), caret)
-        var after = try text(caret, AXTextMarkerRangeCopyEndMarker(whole as! AXTextMarkerRange))
+        guard var after = try text(caret, AXTextMarkerRangeCopyEndMarker(whole as! AXTextMarkerRange)) else { return (nil, nil) }
         // Cuối nút chữ chưa chắc là cuối từ: nửa sau của từ có thể ở nút bên cạnh ("vi" đậm, "ết" thường).
-        if after?.isEmpty != false, let next = try ask(element, "AXNextTextMarkerForTextMarker", caret),
+        if after.isEmpty, let next = try ask(element, "AXNextTextMarkerForTextMarker", caret),
            CFGetTypeID(next) == AXTextMarkerGetTypeID() {
-            after = try text(caret, next as! AXTextMarker)
+            // Hết ô thì Chromium trả nil ở đây: sau con trỏ không còn chữ.
+            after = try text(caret, next as! AXTextMarker) ?? ""
         }
         return (before, after)
     }

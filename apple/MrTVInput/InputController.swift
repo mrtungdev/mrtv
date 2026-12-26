@@ -13,6 +13,7 @@ final class InputController: IMKInputController {
     private var mode: InputMode = .vietnamese
     private var passThrough = false
     private var cover = Cover()
+    static let coverFlag = SharedFlag(Cover.flagName)
 
     // MARK: Vòng đời
 
@@ -24,7 +25,7 @@ final class InputController: IMKInputController {
             SharedStore.reportClient(bundleID)
             refreshContext()
             session.commit(nil)
-            cover.isOn = false
+            uncover()
         }
     }
 
@@ -62,7 +63,7 @@ final class InputController: IMKInputController {
         let newMode = SharedStore.mode(for: bundleID)
         if newMode != mode {
             session.commit(TextClientAdapter(client()))
-            cover.isOn = false
+            uncover()
         }
         mode = newMode
         let profile = SharedStore.profile(for: bundleID)
@@ -82,7 +83,7 @@ final class InputController: IMKInputController {
     @MainActor
     func toggleMode() {
         session.commit(TextClientAdapter(client()))
-        cover.isOn = false
+        uncover()
         mode = mode.toggled
         SharedStore.setMode(mode, for: bundleID)
     }
@@ -101,13 +102,19 @@ final class InputController: IMKInputController {
                 // Chính ứng dụng đang gõ bật (hỏi mật khẩu trong Terminal) thì để phím đi nguyên.
                 if SecureInput.isOn(outside: bundleID) {
                     cover.isOn = true
-                    DarwinNotice.tapCovered.post()
+                    Self.coverFlag.set(true)
                 } else if !cover.take(key) {
                     return false
                 }
             }
             return session.handle(key, client: client)
         }
+    }
+
+    private func uncover() {
+        guard cover.isOn else { return }
+        cover.isOn = false
+        Self.coverFlag.set(false)
     }
 
     // MARK: Menu bộ gõ
