@@ -42,9 +42,12 @@ cargo_test() {
 # xcodebuild in rất nhiều dòng; chỉ giữ lỗi, cảnh báo của mã nguồn và kết quả.
 xcb() {
   local log="$ROOT/build/xcodebuild.log"
+  # Xcode 27.3 chỉ build đúng loại chip ghi ở đây, dù ARCHS có cả hai: bản Release phải để "generic".
+  local dest="platform=macOS,arch=$(uname -m)"
+  [[ "$*" == *"-configuration Release"* ]] && dest="generic/platform=macOS"
   mkdir -p "$ROOT/build"
   if xcodebuild -project "$ROOT/apple/MrTV.xcodeproj" -derivedDataPath "$ROOT/build/DerivedData" \
-       -destination "platform=macOS,arch=$(uname -m)" "$@" >"$log" 2>&1; then
+       -destination "$dest" "$@" >"$log" 2>&1; then
     { grep -E "^[[:space:]]+Executed [0-9]+ tests" "$log" || true; } | tail -1 | sed 's/^[[:space:]]*/  /'
     { grep -E "\*\* (BUILD|TEST) SUCCEEDED" "$log" || true; } | tail -1 | sed 's/^/  /'
   else

@@ -21,6 +21,11 @@ rm -rf "$OUT/MrTV.app"
 mkdir -p "$OUT"
 cp -R "$ROOT/build/DerivedData/Build/Products/$CONFIG/MrTV.app" "$OUT/"
 APP="$OUT/MrTV.app"
+if [[ "$CONFIG" == "Release" ]]; then
+  for b in "$APP/Contents/MacOS/MrTV" "$APP/Contents/Library/Input Methods/MrTVInput.app/Contents/MacOS/MrTVInput"; do
+    lipo "$b" -verify_arch arm64 && lipo "$b" -verify_arch x86_64 || fail "${b:t} không chạy được trên cả Intel và Apple silicon: $(lipo -archs "$b")"
+  done
+fi
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
 ok "build/$CONFIG/MrTV.app · bản $VERSION · $(lipo -archs "$APP/Contents/MacOS/MrTV") · $(du -sh "$APP" | cut -f1)"
 
