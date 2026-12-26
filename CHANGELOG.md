@@ -6,6 +6,8 @@ Khi phát hành, đổi "Chưa phát hành" thành `[phiên bản] - ngày`, th�
 
 ## [Chưa phát hành]
 
+## [0.1.1] - 2026-12-26
+
 ### Thêm
 - Hồ sơ ứng dụng cho Raycast, Dia, Aside, Zen, Comet, ChatGPT Atlas, Orion, DuckDuckGo, Helium, Opera GX, Chromium và các bản thử của Safari, Chrome, Edge, Brave, Firefox.
 - Máy ảo và máy từ xa (Parallels, VMware Fusion, UTM, VirtualBox, BlueStacks, Windows App, TeamViewer, AnyDesk, RustDesk, Remote Desktop, Chia sẻ màn hình, Phản chiếu iPhone) tự dùng Chữ gạch chân thay cho Gõ đè.
@@ -47,5 +49,6 @@ Bản đầu tiên.
 - Màn Bắt đầu, mở khi bật máy, ẩn/hiện biểu tượng trên thanh menu.
 - Chạy từ macOS 12, cả máy Intel lẫn Apple silicon.
 
-[Chưa phát hành]: https://github.com/mrtungdev/mrtv/compare/v0.1.0...HEAD
+[Chưa phát hành]: https://github.com/mrtungdev/mrtv/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/mrtungdev/mrtv/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mrtungdev/mrtv/releases/tag/v0.1.0
